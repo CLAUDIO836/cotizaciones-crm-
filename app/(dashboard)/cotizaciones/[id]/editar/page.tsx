@@ -81,6 +81,8 @@ export default async function EditarCotizacionPage({ params, searchParams }: { p
     notes: q.notes,
     terms: q.terms,
     tax_pct: q.tax_pct,
+    pipedrive_deal_id: q.pipedrive_deal_id ?? null,
+    periodo_label: q.periodo_label ?? null,
     items: (q.quotation_items ?? [])
       .sort((a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order)
       .map((i: { codigo?: string; description: string; pasajeros?: number; quantity: number; unit_price: number; sort_order: number }) => ({

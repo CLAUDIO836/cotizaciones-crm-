@@ -923,6 +923,8 @@ if ($action === 'quotations_create') {
     $user = requireAuth();
     $b = body();
     $id = uuid();
+    // Auto-migrate: agregar periodo_label si no existe
+    try { db()->exec("ALTER TABLE quotations ADD COLUMN periodo_label VARCHAR(50) NULL"); } catch (Exception $e) {}
     try {
     // Número temporal generado exclusivamente en el backend a partir del UUID interno.
     // Formato: TMP-{primeros 8 caracteres del UUID en mayúsculas}.
@@ -957,9 +959,9 @@ if ($action === 'quotations_create') {
         INSERT INTO quotations (id,number,status,etapa,company,company_id,issue_date,expiry_date,
           subtotal,tax_pct,total,notes,terms,desde,hasta,desde_lat,desde_lng,hasta_lat,hasta_lng,
           distancia_km,fecha_salida,hora_salida,fecha_retorno,hora_retorno,user_id,client_id,pipeline_id,pipedrive_deal_id,
-          vehicle_type,observaciones,contact_id,descuento_pct,
+          vehicle_type,observaciones,contact_id,descuento_pct,periodo_label,
           pd_sync_status,pdf_upload_status)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ')->execute([
         $id, $number,
         $b['status'] ?? 'open', $b['etapa'] ?? 'lead',
@@ -974,9 +976,10 @@ if ($action === 'quotations_create') {
         $fechaSalida ?: null, $horaSalida ?: null,
         $fechaRetorno ?: null, $horaRetorno ?: null,
         $b['user_id'] ?: $user['id'], $b['client_id'] ?? null,
-        $b['pipeline_id'] ?? null, null,  // pipeline_id del form; pipedrive_deal_id pendiente (lo asigna el upload)
+        $b['pipeline_id'] ?? null, $b['pipedrive_deal_id'] ?? null,  // pipedrive_deal_id: manual link o null hasta que lo asigna el upload
         $b['vehicle_type'] ?? null, $b['observaciones'] ?? null,
         $b['contact_id'] ?? null, $b['descuento_pct'] ?? 0,
+        $b['periodo_label'] ?? null,
         'pending', 'pending',  // estado inicial para cotizaciones nuevas
     ]);
 
@@ -1044,6 +1047,7 @@ if ($action === 'quotations_update') {
         'observaciones'      => '?',
         'contact_id'         => '?',
         'descuento_pct'      => '?',
+        'periodo_label'      => '?',
         'pd_sync_status'     => '?',
         'pd_sync_error'      => '?',
         'pd_sync_attempts'   => '?',
@@ -3410,7 +3414,15 @@ if ($action === 'leads_list') {
     // Migraciones silenciosas por si aún no existen en esta instalación
     try { db()->exec("ALTER TABLE lead_requests ADD COLUMN updated_by_id VARCHAR(36) NULL"); } catch (PDOException $e) {}
     try { db()->exec("ALTER TABLE lead_requests ADD COLUMN status_changed_at DATETIME NULL"); } catch (PDOException $e) {}
-    $stmt = db()->query("
+    try { db()->exec("CREATE TABLE IF NOT EXISTS lead_request_events (
+        id CHAR(36) NOT NULL PRIMARY KEY, lead_id CHAR(36) NOT NULL,
+        type VARCHAR(30) NOT NULL, from_status VARCHAR(30) NULL, to_status VARCHAR(30) NULL,
+        user_id CHAR(36) NULL, user_name VARCHAR(120) NULL, note VARCHAR(255) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_lead (lead_id), INDEX idx_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"); } catch (PDOException $e) {}
+
+    $leads = db()->query("
         SELECT lr.*,
                pa.name  AS assigned_name,
                pu.name  AS updated_by_name,
@@ -3419,8 +3431,21 @@ if ($action === 'leads_list') {
         LEFT JOIN profiles pa ON pa.id = lr.assigned_user_id
         LEFT JOIN profiles pu ON pu.id = lr.updated_by_id
         ORDER BY lr.created_at DESC
-    ");
-    ok($stmt->fetchAll());
+    ")->fetchAll();
+
+    // Adjuntar eventos por lead
+    if ($leads) {
+        $ids = array_column($leads, 'id');
+        $ph  = implode(',', array_fill(0, count($ids), '?'));
+        $evts = db()->prepare("SELECT * FROM lead_request_events WHERE lead_id IN ($ph) ORDER BY created_at ASC");
+        $evts->execute($ids);
+        $evtsByLead = [];
+        foreach ($evts->fetchAll() as $e) { $evtsByLead[$e['lead_id']][] = $e; }
+        foreach ($leads as &$l) { $l['events'] = $evtsByLead[$l['id']] ?? []; }
+        unset($l);
+    }
+
+    ok($leads);
 }
 
 if ($action === 'leads_get') {
@@ -3495,19 +3520,56 @@ if ($action === 'leads_update_status') {
     try { db()->exec("ALTER TABLE lead_requests ADD COLUMN crm_notes TEXT NULL"); } catch (PDOException $e) {}
     try { db()->exec("ALTER TABLE lead_requests ADD COLUMN updated_by_id VARCHAR(36) NULL"); } catch (PDOException $e) {}
     try { db()->exec("ALTER TABLE lead_requests ADD COLUMN status_changed_at DATETIME NULL"); } catch (PDOException $e) {}
+    db()->exec("CREATE TABLE IF NOT EXISTS lead_request_events (
+        id         CHAR(36)     NOT NULL PRIMARY KEY,
+        lead_id    CHAR(36)     NOT NULL,
+        type       VARCHAR(30)  NOT NULL,
+        from_status VARCHAR(30) NULL,
+        to_status   VARCHAR(30) NULL,
+        user_id    CHAR(36)     NULL,
+        user_name  VARCHAR(120) NULL,
+        note       VARCHAR(255) NULL,
+        created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_lead (lead_id),
+        INDEX idx_created (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
     $b = body();
+
+    // Leer estado actual antes de actualizar (para registrar from_status)
+    $cur = db()->prepare("SELECT status, assigned_user_id FROM lead_requests WHERE id = ?");
+    $cur->execute([$b['id']]);
+    $current = $cur->fetch();
+
     $sets  = [];
     $vals  = [];
     if (isset($b['status']))           { $sets[] = 'status = ?';           $vals[] = $b['status']; }
     if (array_key_exists('assigned_user_id', $b)) { $sets[] = 'assigned_user_id = ?'; $vals[] = $b['assigned_user_id'] ?: null; }
     if (array_key_exists('crm_notes', $b))        { $sets[] = 'crm_notes = ?';        $vals[] = $b['crm_notes'] ?: null; }
-    // Siempre registrar quién editó y cuándo
     $sets[] = 'updated_by_id = ?'; $vals[] = $me['id'];
     if (isset($b['status'])) { $sets[] = 'status_changed_at = NOW()'; }
     if (!empty($sets)) {
         $vals[] = $b['id'];
         db()->prepare('UPDATE lead_requests SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($vals);
     }
+
+    // Registrar evento de cambio de etapa
+    if (isset($b['status']) && $current && $b['status'] !== $current['status']) {
+        db()->prepare("INSERT INTO lead_request_events (id,lead_id,type,from_status,to_status,user_id,user_name,created_at) VALUES (?,?,?,?,?,?,?,NOW())")
+            ->execute([uuid(), $b['id'], 'status_change', $current['status'], $b['status'], $me['id'], $me['name']]);
+    }
+    // Registrar evento de asignación
+    if (array_key_exists('assigned_user_id', $b) && $current && $b['assigned_user_id'] !== $current['assigned_user_id']) {
+        $newExecName = null;
+        if ($b['assigned_user_id']) {
+            $ep = db()->prepare("SELECT name FROM profiles WHERE id = ?");
+            $ep->execute([$b['assigned_user_id']]);
+            $newExecName = $ep->fetch()['name'] ?? null;
+        }
+        db()->prepare("INSERT INTO lead_request_events (id,lead_id,type,from_status,to_status,user_id,user_name,note,created_at) VALUES (?,?,?,?,?,?,?,?,NOW())")
+            ->execute([uuid(), $b['id'], 'assigned', null, null, $me['id'], $me['name'], $newExecName]);
+    }
+
     ok();
 }
 

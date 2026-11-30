@@ -217,6 +217,8 @@ interface Props {
     tax_pct: number
     items: Item[]
     clients?: { email?: string; telefono_celular?: string }
+    pipedrive_deal_id?: string | null
+    periodo_label?: string | null
   }
   isStaging?: boolean
 }
@@ -464,6 +466,10 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
 
   // ¿Es embudo Traslado Diario?
   const isDiario = pipelines.find(p => p.id === pipelineId)?.name?.toLowerCase().includes('diario') ?? false
+
+  // Servicio Mensual Fijo: período y deal existente en Pipedrive
+  const [periodoLabel, setPeriodoLabel] = useState(quotation?.periodo_label ?? '')
+  const [pipedriveDealIdState, setPipedriveDealIdState] = useState(quotation?.pipedrive_deal_id ?? '')
 
   const subtotalNeto = items.reduce((s, i) => s + i.quantity * i.unit_price, 0)
   const descuentoAmt = subtotalNeto * (descuentoPct / 100)
@@ -877,6 +883,8 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
           total,
           notes: notes || null,
           terms: terms || null,
+          ...(isDiario && periodoLabel ? { periodo_label: periodoLabel } : {}),
+          ...(pipedriveDealIdState ? { pipedrive_deal_id: pipedriveDealIdState } : {}),
           items: items.map((item, idx) => ({
             codigo: item.codigo || null,
             description: serializeItemDescription(item),
@@ -915,27 +923,32 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
         }
       } else {
         // Al crear: crear deal en Pipedrive y subir PDF
-        try {
-          const uploadRes = await fetch('/api/pipedrive/upload', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              quotationId: qData.id,
-              pipelineId: pipelineId || null,
-              fechaSalida: fechaSalida || null,
-              companyName: companies.find(c => c.id === companyId)?.name ?? null,
-              desde: desde || null,
-              hasta: hasta || null,
-            }),
-          })
-          const uploadJson = await uploadRes.json()
-          if (uploadJson.dealId) {
-            toast.success(`Cotización creada — Negocio #${uploadJson.dealId} creado en Pipedrive`)
-          } else {
-            toast.success('Cotización creada')
+        // Si el usuario ingresó un deal ID existente, solo sincronizar valor (ya hecho en route.ts), no crear otro deal
+        if (pipedriveDealIdState) {
+          toast.success(`Cotización creada — vinculada al deal #${pipedriveDealIdState} en Pipedrive`)
+        } else {
+          try {
+            const uploadRes = await fetch('/api/pipedrive/upload', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                quotationId: qData.id,
+                pipelineId: pipelineId || null,
+                fechaSalida: fechaSalida || null,
+                companyName: companies.find(c => c.id === companyId)?.name ?? null,
+                desde: desde || null,
+                hasta: hasta || null,
+              }),
+            })
+            const uploadJson = await uploadRes.json()
+            if (uploadJson.dealId) {
+              toast.success(`Cotización creada — Negocio #${uploadJson.dealId} creado en Pipedrive`)
+            } else {
+              toast.success('Cotización creada')
+            }
+          } catch {
+            toast.success('Cotización creada (sin conexión a Pipedrive)')
           }
-        } catch {
-          toast.success('Cotización creada (sin conexión a Pipedrive)')
         }
         router.push(`/cotizaciones/${qData.id}`)
       }
@@ -994,6 +1007,32 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
           )}
         </div>
         <p className="text-xs text-blue-500 mt-2">Al crear la cotización se generará automáticamente un negocio en Pipedrive.</p>
+
+        {/* Campos adicionales para Servicio Mensual Fijo (Traslado Diario) */}
+        {isDiario && (
+          <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-blue-200">
+            <div className="space-y-1.5">
+              <Label className="text-blue-700 font-semibold">Período del servicio</Label>
+              <Input
+                placeholder="Ej: Diciembre 2026"
+                value={periodoLabel}
+                onChange={e => setPeriodoLabel(e.target.value)}
+                className="bg-white"
+              />
+              <p className="text-xs text-blue-400">Aparece en la cotización (ej: &quot;Enero 2027&quot;)</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-blue-700 font-semibold">Nº Deal Pipedrive existente</Label>
+              <Input
+                placeholder="Ej: 123456 (opcional)"
+                value={pipedriveDealIdState}
+                onChange={e => setPipedriveDealIdState(e.target.value.replace(/\D/g, ''))}
+                className="bg-white"
+              />
+              <p className="text-xs text-blue-400">Vincular a un negocio ya creado en Pipedrive</p>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ── CLIENTE ── */}

@@ -10,7 +10,6 @@ async function syncToPipedrive(action: string, dealId: string, status?: string) 
     if (action === 'delete') {
       await fetch(`${PD_BASE}/deals/${dealId}?api_token=${PD_TOKEN}`, { method: 'DELETE' })
     } else if (action === 'set_status') {
-      // Pipedrive API v1 usa PUT (no PATCH) para actualizar deals
       await fetch(`${PD_BASE}/deals/${dealId}?api_token=${PD_TOKEN}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -19,6 +18,19 @@ async function syncToPipedrive(action: string, dealId: string, status?: string) 
     }
   } catch (e) {
     console.error('[PD Sync] error:', e)
+  }
+}
+
+async function syncValueToPipedrive(dealId: string, value: number) {
+  if (!PD_TOKEN || !dealId) return
+  try {
+    await fetch(`${PD_BASE}/deals/${dealId}?api_token=${PD_TOKEN}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value }),
+    })
+  } catch (e) {
+    console.error('[PD Sync value] error:', e)
   }
 }
 
@@ -47,6 +59,10 @@ export async function POST(req: NextRequest) {
     // Sync to Pipedrive after successful CRM update
     if (body.pipedrive_deal_id) {
       await syncToPipedrive(body._action, body.pipedrive_deal_id, body.status)
+      // Sync value on every save (create/update) so CRM and PD totals always match
+      if ((action === 'quotations_update' || action === 'quotations_create') && body.total != null) {
+        await syncValueToPipedrive(body.pipedrive_deal_id, body.total)
+      }
     }
     return NextResponse.json(r.data)
   } catch (e: unknown) {
