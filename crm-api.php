@@ -3238,6 +3238,51 @@ if ($action === 'wa_solicitudes_list') {
     ok($rows);
 }
 
+// Últimos mensajes de una conversación WA (para preview en hover)
+if ($action === 'wa_messages_preview') {
+    requireAuth();
+    $convId = $_GET['conv_id'] ?? (body()['conv_id'] ?? null);
+    if (!$convId) { ok([]); exit; }
+    $rows = db()->prepare("
+        SELECT m.body, m.direction, m.sender_type, m.created_at,
+               p.name AS sender_name
+        FROM wa_cloud_messages m
+        LEFT JOIN profiles p ON p.id = m.sender_user_id
+        WHERE m.conversation_id = ?
+          AND m.body IS NOT NULL AND m.body != ''
+        ORDER BY m.created_at DESC
+        LIMIT 6
+    ");
+    $rows->execute([$convId]);
+    ok(array_reverse($rows->fetchAll()));
+    exit;
+}
+
+// Llamadas registradas para un número de teléfono
+if ($action === 'calls_by_phone') {
+    requireAuth();
+    $raw = $_GET['phone'] ?? (body()['phone'] ?? null);
+    if (!$raw) { ok([]); exit; }
+    $digits = preg_replace('/[^0-9]/', '', $raw);
+    // Buscar con y sin prefijo 56
+    $patterns = [$digits];
+    if (strlen($digits) === 9)  $patterns[] = '56' . $digits;
+    if (strlen($digits) === 11) $patterns[] = substr($digits, 2); // quitar 56
+    $ph = implode(',', array_fill(0, count($patterns), '?'));
+    $stmt = db()->prepare("
+        SELECT c.id, c.called_at, c.duration_sec, c.recording_url, c.direction,
+               p.name AS executive_name
+        FROM outbound_calls c
+        LEFT JOIN profiles p ON p.id = c.user_id
+        WHERE REGEXP_REPLACE(c.to_number, '[^0-9]', '') IN ($ph)
+        ORDER BY c.called_at DESC
+        LIMIT 5
+    ");
+    $stmt->execute($patterns);
+    ok($stmt->fetchAll());
+    exit;
+}
+
 if ($action === 'cruce_solicitudes_vs_negocios') {
     requireAuth();
     $pdo = db();

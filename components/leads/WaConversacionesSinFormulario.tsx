@@ -1,9 +1,148 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { Phone, MapPin, Users, Calendar, Clock, MessageCircle, Timer, UserCheck, ArrowRightCircle, X, UserPlus } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { Phone, MapPin, Users, Calendar, Clock, MessageCircle, Timer, UserCheck, ArrowRightCircle, X, PhoneCall, Mic } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import BotonLlamada from '@/components/prospectos/BotonLlamada'
 import type { WaSolicitud, UserSession } from '@/lib/api'
+
+const CRM_API = 'https://www.transccl.cl/crm-api.php'
+
+type WaMsg = { body: string; direction: 'in' | 'out'; sender_type: string; sender_name: string | null; created_at: string }
+type CallRow = { id: string; called_at: string; duration_sec: number | null; recording_url: string | null; direction: string; executive_name: string | null }
+
+function classifyCall(sec: number | null) {
+  if (!sec || sec <= 0) return { label: 'Sin respuesta', color: '#9ca3af' }
+  if (sec >= 91)        return { label: 'Con intención',  color: '#16a34a' }
+  if (sec >= 46)        return { label: 'Contactada',     color: '#3b82f6' }
+  if (sec >= 31)        return { label: 'Fría',           color: '#f97316' }
+  return                       { label: 'Sin respuesta',  color: '#9ca3af' }
+}
+
+function formatDuration(sec: number | null) {
+  if (!sec) return null
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+}
+
+function formatHour(dt: string) {
+  return new Date(dt).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })
+}
+
+/** Popup con últimos mensajes WA */
+function WaMsgPreview({ convId, contactName }: { convId: string; contactName: string }) {
+  const [msgs, setMsgs]       = useState<WaMsg[] | null>(null)
+  const [visible, setVisible] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  async function fetchMsgs() {
+    if (msgs !== null) return
+    setLoading(true)
+    try {
+      const r = await fetch(`${CRM_API}?action=wa_messages_preview&conv_id=${encodeURIComponent(convId)}`, {
+        credentials: 'include',
+      })
+      const data = await r.json()
+      setMsgs(data.data ?? [])
+    } catch { setMsgs([]) }
+    setLoading(false)
+  }
+
+  function onEnter() {
+    timerRef.current = setTimeout(() => { setVisible(true); fetchMsgs() }, 300)
+  }
+  function onLeave() {
+    if (timerRef.current) clearTimeout(timerRef.current)
+    setVisible(false)
+  }
+
+  return (
+    <div className="relative inline-block" onMouseEnter={onEnter} onMouseLeave={onLeave}>
+      <a
+        href={`/bandeja?exec=todos&conv=${convId}`}
+        className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90"
+        style={{ background: '#25D366' }}
+      >
+        <MessageCircle className="w-3.5 h-3.5" />
+        Abrir conversación
+      </a>
+
+      {visible && (
+        <div className="absolute z-50 bottom-full mb-2 left-0 w-72 rounded-xl shadow-xl border overflow-hidden"
+          style={{ background: '#fff', borderColor: '#e5e7eb' }}>
+          <div className="px-3 py-2 text-xs font-bold flex items-center gap-1.5"
+            style={{ background: '#f0fdf4', color: '#166534', borderBottom: '1px solid #bbf7d0' }}>
+            <MessageCircle className="w-3 h-3" />
+            Última conversación — {contactName}
+          </div>
+          <div className="p-2 space-y-1.5 max-h-56 overflow-y-auto">
+            {loading && <p className="text-xs text-gray-400 text-center py-3">Cargando…</p>}
+            {!loading && msgs?.length === 0 && <p className="text-xs text-gray-400 text-center py-3">Sin mensajes</p>}
+            {msgs?.map((m, i) => (
+              <div key={i} className={`flex gap-1.5 ${m.direction === 'out' ? 'flex-row-reverse' : ''}`}>
+                <span className={`text-[10px] font-bold flex-shrink-0 ${m.direction === 'out' ? 'text-green-600' : 'text-blue-600'}`}>
+                  {m.direction === 'out' ? (m.sender_name?.split(' ')[0] ?? 'Sofía') : '👤'}
+                </span>
+                <div className={`text-[11px] leading-snug px-2 py-1 rounded-lg max-w-[85%] break-words ${
+                  m.direction === 'out' ? 'bg-green-50 text-green-900' : 'bg-gray-100 text-gray-800'
+                }`}>
+                  {m.body?.slice(0, 120)}{(m.body?.length ?? 0) > 120 ? '…' : ''}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="px-3 py-1.5 text-[10px] text-gray-400 text-right"
+            style={{ borderTop: '1px solid #f3f4f6' }}>
+            Haz clic para ver todo →
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Historial de llamadas para un número */
+function CallHistory({ phone }: { phone: string }) {
+  const [calls, setCalls] = useState<CallRow[] | null>(null)
+
+  useEffect(() => {
+    if (!phone) return
+    fetch(`${CRM_API}?action=calls_by_phone&phone=${encodeURIComponent(phone)}`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => setCalls(d.data ?? []))
+      .catch(() => setCalls([]))
+  }, [phone])
+
+  if (!calls || calls.length === 0) return null
+
+  return (
+    <div className="border-t pt-2 mt-1 space-y-1" style={{ borderColor: '#f3f4f6' }}>
+      <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wide flex items-center gap-1">
+        <PhoneCall className="w-3 h-3" />Llamadas ({calls.length})
+      </p>
+      {calls.map(c => {
+        const cat = classifyCall(c.duration_sec)
+        const dur = formatDuration(c.duration_sec)
+        return (
+          <div key={c.id} className="flex items-center gap-2 text-xs flex-wrap">
+            <span className="font-medium text-gray-700">{c.executive_name?.split(' ')[0] ?? '—'}</span>
+            <span className="text-gray-400">{formatHour(c.called_at)}</span>
+            {dur && <span className="font-mono text-gray-600">{dur}</span>}
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: cat.color + '20', color: cat.color }}>
+              {cat.label}
+            </span>
+            {c.recording_url && (
+              <a href={c.recording_url} target="_blank" rel="noreferrer"
+                className="flex items-center gap-0.5 text-[10px] text-blue-600 hover:underline">
+                <Mic className="w-2.5 h-2.5" />grabación
+              </a>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString('es-CL', {
@@ -316,20 +455,10 @@ function WaConvCard({ conv, sellers, onPromoted, onAssigned }: {
 
         {/* Acciones */}
         <div className="flex items-center gap-3 flex-wrap">
-          <a
-            href={`/bandeja?exec=todos&conv=${conv.id}`}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg text-white transition-opacity hover:opacity-90"
-            style={{ background: '#25D366' }}
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            Abrir conversación
-          </a>
-          {conv.contact_phone || conv.phone ? (
-            <a href={`tel:${conv.contact_phone || conv.phone}`}
-              className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border hover:bg-gray-50 transition-colors text-gray-600">
-              <Phone className="w-3.5 h-3.5" />Llamar
-            </a>
-          ) : null}
+          <WaMsgPreview convId={conv.id} contactName={conv.contact_name || conv.phone} />
+          {phone && (
+            <BotonLlamada phoneNumber={phone} contactName={conv.contact_name || phone} />
+          )}
           <button
             onClick={handlePromote}
             disabled={promoting}
@@ -347,6 +476,9 @@ function WaConvCard({ conv, sellers, onPromoted, onAssigned }: {
             <X className="w-3 h-3" />{promoteError}
           </p>
         )}
+
+        {/* Historial de llamadas */}
+        {phone && <CallHistory phone={phone} />}
       </div>
     </div>
   )

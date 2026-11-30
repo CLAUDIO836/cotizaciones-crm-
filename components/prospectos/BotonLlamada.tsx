@@ -6,7 +6,7 @@ type CallState = 'idle' | 'connecting' | 'ringing' | 'in-call' | 'ended' | 'erro
 interface Props {
   phoneNumber: string
   contactName: string
-  prospectId: string
+  prospectId?: string
   contactId?: string
   onCallLogged?: (callSid: string, duration: number) => void
 }
@@ -56,7 +56,7 @@ export default function BotonLlamada({ phoneNumber, contactName, prospectId, con
 
       // 3. Iniciar llamada
       const call = await device.connect({
-        params: { To: phone, prospect_id: prospectId, contact_id: contactId ?? '' },
+        params: { To: phone, prospect_id: prospectId ?? '', contact_id: contactId ?? '' },
       })
       callRef.current = call
       setState('ringing')
@@ -67,7 +67,7 @@ export default function BotonLlamada({ phoneNumber, contactName, prospectId, con
         setState('in-call')
         timerRef.current = setInterval(() => setDuration(d => d + 1), 1000)
         // Registrar llamada para routing de llamadas entrantes
-        if (sid) {
+        if (sid && prospectId) {
           fetch('/api/prospectos/activity', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
