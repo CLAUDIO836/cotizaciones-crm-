@@ -288,7 +288,8 @@ async function promoteToLead(convId: string): Promise<{ lead_id?: string; error?
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'wa_promote_to_lead', conv_id: convId }),
     })
-    return r.ok ? r.json() : { error: 'Error del servidor' }
+    if (r.ok) return r.json()
+    try { const d = await r.json(); return { error: d.error ?? 'Error del servidor' } } catch { return { error: 'Error del servidor' } }
   } catch { return { error: 'Error de red' } }
 }
 

@@ -1043,6 +1043,7 @@ if ($action === 'quotations_update') {
         'hora_retorno'     => '?',
         'client_id'        => '?',
         'pipedrive_deal_id'  => '?',
+        'pipeline_id'        => '?',
         'vehicle_type'       => '?',
         'observaciones'      => '?',
         'contact_id'         => '?',
@@ -5545,11 +5546,17 @@ if ($action === 'wa_promote_to_lead') {
     $conv = $stmt->fetch();
     if (!$conv) err('Conversación no encontrada');
 
-    // Verificar que no existe ya un lead para este teléfono
+    // Si ya existe un lead para este teléfono, retornar el existente sin error
     try { db()->exec("ALTER TABLE lead_requests ADD COLUMN wa_conv_phone VARCHAR(30) NULL"); } catch (PDOException $e) {}
-    $existing = db()->prepare("SELECT id FROM lead_requests WHERE wa_conv_phone = ? OR contacto_telefono = ? LIMIT 1");
-    $existing->execute([$conv['phone'], $conv['phone']]);
-    if ($existing->fetch()) err('Ya existe una solicitud para este número');
+    $existingStmt = db()->prepare("SELECT id FROM lead_requests WHERE wa_conv_phone = ? OR contacto_telefono = ? LIMIT 1");
+    $existingStmt->execute([$conv['phone'], $conv['phone']]);
+    $existingRow = $existingStmt->fetch();
+    if ($existingRow) {
+        // Marcar la WA como cotizando igual para sacarla de la cola
+        db()->prepare("UPDATE wa_cloud_conversations SET stage = 'cotizando' WHERE id = ?")
+            ->execute([$convId]);
+        ok(['lead_id' => $existingRow['id'], 'existing' => true]);
+    }
 
     $lid = uuid();
     $assignedTo = $b['assigned_user_id'] ?? $conv['assigned_to'] ?? null;
