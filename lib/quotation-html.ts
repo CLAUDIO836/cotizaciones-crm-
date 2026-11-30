@@ -90,8 +90,9 @@ export function generateQuotationHtml(q: Quotation, baseUrl: string, stagingMode
 
   const subtotalNeto = items.reduce((s: number, i: { quantity: number; unit_price: number }) => s + i.quantity * i.unit_price, 0)
   const descuentoPct = q.descuento_pct ?? 0
-  const descuentoAmt = subtotalNeto * (descuentoPct / 100)
-  const baseConDesc = subtotalNeto - descuentoAmt
+  // Usar q.subtotal guardado (entero exacto) en vez de recalcular desde el % con decimales
+  const baseConDesc = (q.subtotal != null && q.subtotal > 0) ? q.subtotal : Math.round(subtotalNeto * (1 - descuentoPct / 100))
+  const descuentoAmt = subtotalNeto - baseConDesc
   const iva = baseConDesc * (q.tax_pct / 100)
   const total = baseConDesc + iva
 
