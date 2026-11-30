@@ -1542,17 +1542,31 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
             {/* Descuento global */}
             <div className="border-t pt-4 flex items-start justify-between gap-4">
               {/* Descuento */}
-              <div className="flex items-center gap-3">
-                <Label className="text-sm whitespace-nowrap text-gray-600 font-semibold">Descuento global (%)</Label>
+              <div className="flex items-center gap-3 flex-wrap">
+                <Label className="text-sm whitespace-nowrap text-gray-600 font-semibold">Descuento global</Label>
                 <div className="flex items-center gap-2">
                   <Input
                     type="number" min={0} max={100} step={0.5}
                     value={descuentoPct}
-                    onChange={e => setDescuentoPct(parseFloat(e.target.value) || 0)}
+                    onChange={e => setDescuentoPct(Math.min(100, parseFloat(e.target.value) || 0))}
                     className="w-20 text-center font-bold"
                     style={descuentoPct > 0 ? { borderColor: '#f59e0b', color: '#92400e', background: '#fffbeb' } : {}}
                   />
                   <span className="text-sm text-gray-400">%</span>
+                </div>
+                <span className="text-xs text-gray-400">ó</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-400">$</span>
+                  <Input
+                    type="number" min={0} step={1}
+                    value={subtotalNeto > 0 ? Math.round(subtotalNeto * descuentoPct / 100) : 0}
+                    onChange={e => {
+                      const amt = parseFloat(e.target.value) || 0
+                      setDescuentoPct(subtotalNeto > 0 ? Math.min(100, parseFloat(((amt / subtotalNeto) * 100).toFixed(4))) : 0)
+                    }}
+                    className="w-32 text-right font-bold"
+                    style={descuentoPct > 0 ? { borderColor: '#f59e0b', color: '#92400e', background: '#fffbeb' } : {}}
+                  />
                 </div>
                 {descuentoPct > 0 && (
                   <span className="text-sm text-amber-600 font-medium">
@@ -1677,16 +1691,29 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
               <span>Subtotal neto</span>
               <span>{formatCLP(subtotalNeto)}</span>
             </div>
-            <div className="flex items-center justify-between text-sm text-gray-500 gap-4">
-              <span className="whitespace-nowrap">Descuento (%)</span>
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between text-sm text-gray-500 gap-2">
+              <span className="whitespace-nowrap">Descuento</span>
+              <div className="flex items-center gap-1.5">
                 <Input
                   type="number" min={0} max={100} step={0.5}
                   value={descuentoPct}
-                  onChange={e => setDescuentoPct(parseFloat(e.target.value) || 0)}
-                  className="w-16 text-right text-sm"
+                  onChange={e => setDescuentoPct(Math.min(100, parseFloat(e.target.value) || 0))}
+                  className="w-14 text-right text-sm"
+                  placeholder="%"
                 />
-                <span className="text-sm text-gray-500 w-20 text-right">{formatCLP(descuentoAmt)}</span>
+                <span className="text-xs text-gray-400">%</span>
+                <span className="text-xs text-gray-300">|</span>
+                <span className="text-xs text-gray-400">$</span>
+                <Input
+                  type="number" min={0} step={1}
+                  value={subtotalNeto > 0 ? Math.round(subtotalNeto * descuentoPct / 100) : 0}
+                  onChange={e => {
+                    const amt = parseFloat(e.target.value) || 0
+                    setDescuentoPct(subtotalNeto > 0 ? Math.min(100, parseFloat(((amt / subtotalNeto) * 100).toFixed(4))) : 0)
+                  }}
+                  className="w-24 text-right text-sm"
+                  placeholder="monto"
+                />
               </div>
             </div>
             <div className="flex justify-between text-sm text-gray-500">
