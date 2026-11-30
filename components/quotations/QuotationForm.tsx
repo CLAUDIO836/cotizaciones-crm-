@@ -282,6 +282,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
   const [expiryDate, setExpiryDate] = useState(quotation?.expiry_date ?? '')
   const [taxPct, setTaxPct] = useState(quotation?.tax_pct ?? 0)
   const [descuentoPct, setDescuentoPct] = useState(quotation?.descuento_pct ?? 0)
+  const [descuentoAmtStr, setDescuentoAmtStr] = useState('')
 
   // Ruta / servicio
   const [desde, setDesde] = useState(quotation?.desde ?? '')
@@ -1548,7 +1549,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
                   <Input
                     type="number" min={0} max={100} step={0.5}
                     value={descuentoPct}
-                    onChange={e => setDescuentoPct(Math.min(100, parseFloat(e.target.value) || 0))}
+                    onChange={e => { setDescuentoPct(Math.min(100, parseFloat(e.target.value) || 0)); setDescuentoAmtStr('') }}
                     className="w-20 text-center font-bold"
                     style={descuentoPct > 0 ? { borderColor: '#f59e0b', color: '#92400e', background: '#fffbeb' } : {}}
                   />
@@ -1558,11 +1559,13 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
                 <div className="flex items-center gap-2">
                   <span className="text-sm text-gray-400">$</span>
                   <Input
-                    type="number" min={0} step={1}
-                    value={subtotalNeto > 0 ? Math.round(subtotalNeto * descuentoPct / 100) : 0}
-                    onChange={e => {
-                      const amt = parseFloat(e.target.value) || 0
+                    type="text" inputMode="numeric" min={0} step={1}
+                    value={descuentoAmtStr !== '' ? descuentoAmtStr : (subtotalNeto > 0 ? String(Math.round(subtotalNeto * descuentoPct / 100)) : '0')}
+                    onChange={e => setDescuentoAmtStr(e.target.value)}
+                    onBlur={() => {
+                      const amt = parseFloat(descuentoAmtStr) || 0
                       setDescuentoPct(subtotalNeto > 0 ? Math.min(100, parseFloat(((amt / subtotalNeto) * 100).toFixed(4))) : 0)
+                      setDescuentoAmtStr('')
                     }}
                     className="w-32 text-right font-bold"
                     style={descuentoPct > 0 ? { borderColor: '#f59e0b', color: '#92400e', background: '#fffbeb' } : {}}
@@ -1697,7 +1700,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
                 <Input
                   type="number" min={0} max={100} step={0.5}
                   value={descuentoPct}
-                  onChange={e => setDescuentoPct(Math.min(100, parseFloat(e.target.value) || 0))}
+                  onChange={e => { setDescuentoPct(Math.min(100, parseFloat(e.target.value) || 0)); setDescuentoAmtStr('') }}
                   className="w-14 text-right text-sm"
                   placeholder="%"
                 />
@@ -1705,11 +1708,13 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
                 <span className="text-xs text-gray-300">|</span>
                 <span className="text-xs text-gray-400">$</span>
                 <Input
-                  type="number" min={0} step={1}
-                  value={subtotalNeto > 0 ? Math.round(subtotalNeto * descuentoPct / 100) : 0}
-                  onChange={e => {
-                    const amt = parseFloat(e.target.value) || 0
+                  type="text" inputMode="numeric" min={0} step={1}
+                  value={descuentoAmtStr !== '' ? descuentoAmtStr : (subtotalNeto > 0 ? String(Math.round(subtotalNeto * descuentoPct / 100)) : '0')}
+                  onChange={e => setDescuentoAmtStr(e.target.value)}
+                  onBlur={() => {
+                    const amt = parseFloat(descuentoAmtStr) || 0
                     setDescuentoPct(subtotalNeto > 0 ? Math.min(100, parseFloat(((amt / subtotalNeto) * 100).toFixed(4))) : 0)
+                    setDescuentoAmtStr('')
                   }}
                   className="w-24 text-right text-sm"
                   placeholder="monto"
