@@ -1547,7 +1547,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
                 <Label className="text-sm whitespace-nowrap text-gray-600 font-semibold">Descuento global</Label>
                 <div className="flex items-center gap-2">
                   <Input
-                    type="number" min={0} max={100} step={0.5}
+                    type="number" min={0} max={100} step="any"
                     value={descuentoPct}
                     onChange={e => { setDescuentoPct(Math.min(100, parseFloat(e.target.value) || 0)); setDescuentoAmtStr('') }}
                     className="w-20 text-center font-bold"
@@ -1559,7 +1559,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
                 <div className="flex items-center gap-2">
                   <span className="text-sm text-gray-400">$</span>
                   <Input
-                    type="text" inputMode="numeric" min={0} step={1}
+                    type="text" inputMode="numeric"
                     value={descuentoAmtStr !== '' ? descuentoAmtStr : (subtotalNeto > 0 ? String(Math.round(subtotalNeto * descuentoPct / 100)) : '0')}
                     onChange={e => setDescuentoAmtStr(e.target.value)}
                     onBlur={() => {
@@ -1698,7 +1698,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
               <span className="whitespace-nowrap">Descuento</span>
               <div className="flex items-center gap-1.5">
                 <Input
-                  type="number" min={0} max={100} step={0.5}
+                  type="number" min={0} max={100} step="any"
                   value={descuentoPct}
                   onChange={e => { setDescuentoPct(Math.min(100, parseFloat(e.target.value) || 0)); setDescuentoAmtStr('') }}
                   className="w-14 text-right text-sm"
@@ -1708,7 +1708,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
                 <span className="text-xs text-gray-300">|</span>
                 <span className="text-xs text-gray-400">$</span>
                 <Input
-                  type="text" inputMode="numeric" min={0} step={1}
+                  type="text" inputMode="numeric"
                   value={descuentoAmtStr !== '' ? descuentoAmtStr : (subtotalNeto > 0 ? String(Math.round(subtotalNeto * descuentoPct / 100)) : '0')}
                   onChange={e => setDescuentoAmtStr(e.target.value)}
                   onBlur={() => {
