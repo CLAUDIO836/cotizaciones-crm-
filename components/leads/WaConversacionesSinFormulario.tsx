@@ -368,6 +368,16 @@ function WaConvCard({ conv, sellers, onPromoted, onAssigned }: {
                 {conv.client_type === 'empresa' ? 'Empresa' : conv.client_type === 'natural' ? 'Persona Natural' : conv.client_type}
               </span>
             )}
+            {conv.bot_active === 0 && conv.handoff_requested_at
+              ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                  style={{ background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe' }}>
+                  👤 Ejecutiva activa
+                </span>
+              : <span className="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                  style={{ background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0' }}>
+                  🤖 Sofía activa
+                </span>
+            }
           </div>
           <div className="flex-shrink-0">
             <select
@@ -388,17 +398,33 @@ function WaConvCard({ conv, sellers, onPromoted, onAssigned }: {
         {/* Cronómetro ventana 24h */}
         <WaCronometro desde={conv.last_msg_at || conv.created_at} />
 
-        {/* Nombre + teléfono */}
-        <div>
+        {/* Nombre + empresa + teléfono + email + RUT */}
+        <div className="space-y-0.5">
           <p className="font-bold text-gray-900 text-base leading-tight">
             {conv.contact_name || conv.phone}
           </p>
-          {conv.contact_name && (
-            <a href={`tel:${phone}`}
-              className="flex items-center gap-1 text-sm text-green-700 hover:underline mt-0.5">
-              <Phone className="w-3.5 h-3.5 flex-shrink-0" />{phone}
-            </a>
+          {conv.company_name && (
+            <p className="text-xs font-semibold text-gray-500">{conv.company_name}
+              {conv.contact_rut && <span className="font-normal text-gray-400 ml-2">RUT {conv.contact_rut}</span>}
+            </p>
           )}
+          {!conv.company_name && conv.contact_rut && (
+            <p className="text-xs text-gray-400">RUT {conv.contact_rut}</p>
+          )}
+          <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+            {conv.contact_name && (
+              <a href={`tel:${phone}`}
+                className="flex items-center gap-1 text-sm text-green-700 hover:underline">
+                <Phone className="w-3.5 h-3.5 flex-shrink-0" />{phone}
+              </a>
+            )}
+            {conv.contact_email && (
+              <a href={`mailto:${conv.contact_email}`}
+                className="text-xs text-blue-600 hover:underline truncate max-w-[180px]">
+                {conv.contact_email}
+              </a>
+            )}
+          </div>
         </div>
 
         {/* Datos bot (si existen) */}
@@ -432,7 +458,19 @@ function WaConvCard({ conv, sellers, onPromoted, onAssigned }: {
               {conv.service_passengers && (
                 <span className="flex items-center gap-1">
                   <Users className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-                  <strong>{conv.service_passengers}</strong> pasajeros
+                  <strong>{conv.service_passengers}</strong> pax
+                </span>
+              )}
+              {conv.service_vehicle && (
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-full"
+                  style={{ background: '#f0f9ff', color: '#0369a1', border: '1px solid #bae6fd' }}>
+                  {conv.service_vehicle}
+                </span>
+              )}
+              {conv.service_type && (
+                <span className="text-xs px-2 py-0.5 rounded-full"
+                  style={{ background: '#faf5ff', color: '#7e22ce', border: '1px solid #e9d5ff' }}>
+                  {conv.service_type}
                 </span>
               )}
             </div>

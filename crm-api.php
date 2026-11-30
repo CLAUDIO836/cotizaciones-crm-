@@ -3221,6 +3221,8 @@ if ($action === 'wa_solicitudes_list') {
             c.service_origin, c.service_destination, c.service_date, c.service_hour,
             c.service_passengers, c.service_vehicle, c.service_type, c.client_type,
             c.contact_email, c.contact_phone,
+            c.company_name, c.contact_rut,
+            c.bot_active, c.handoff_requested_at,
             p.name AS assigned_name,
             IF(lr.id IS NOT NULL, 1, 0) AS has_lead,
             lr.status AS lead_status,

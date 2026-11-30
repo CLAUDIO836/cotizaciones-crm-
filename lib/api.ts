@@ -235,6 +235,10 @@ export interface WaSolicitud {
   client_type: string | null
   contact_email: string | null
   contact_phone: string | null
+  company_name: string | null
+  contact_rut: string | null
+  bot_active: 0 | 1 | null
+  handoff_requested_at: string | null
   assigned_name: string | null
   has_lead: 0 | 1
   lead_status: string | null
