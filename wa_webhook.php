@@ -504,7 +504,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
             && !in_array($stageActual, ['bloqueado', 'perdido'])
             && !$formYaEnviado && !$formSubmitado && !$serviceDatosOk
             && $botReply && !str_contains($botReply, 'crm.transccl.cl/form/')) {
-            $botReply .= "\n\nhttps://crm.transccl.cl/form/{$phone}";
+            $botReply .= "\n\nhttps://crm.transccl.cl/form/{$phone}?utm_source=sofia";
             error_log("[wa_webhook] SAFETY_NET_FORM_INJECT phone={$phone}");
         }
 
@@ -941,11 +941,11 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            "OBLIGATORIO: Envía el link del formulario INMEDIATAMENTE con entusiasmo. El link DEBE aparecer en tu respuesta.\n\n" .
            "Si menciona SALIDA EDUCATIVA o colegio:\n" .
            "'¡Qué buena salida! 🎒 Para cotizarte la salida educativa de forma exacta, llena este formulario que toma 1 minuto 😊\n" .
-           "https://crm.transccl.cl/form/{$phone}\n" .
+           "https://crm.transccl.cl/form/{$phone}?utm_source=sofia\n" .
            "Nuestras ejecutivas tienen precios especiales para colegios 🚌'\n\n" .
            "Para otros servicios:\n" .
            "'¡Con gusto te ayudo! 🎉 Para prepararte la cotización exacta, llena este formulario que toma 1 minuto 😊\n" .
-           "https://crm.transccl.cl/form/{$phone} 🚌'\n\n" .
+           "https://crm.transccl.cl/form/{$phone}?utm_source=sofia 🚌'\n\n" .
            "PASO 2 — FICHA PASO 2 (datos del servicio completos, falta hora y/o tipo de cliente):\n" .
            "Aplica cuando: (a) el cliente completó el formulario, O (b) ya te dio origen, destino, fecha, pax y tipo de servicio en el chat.\n" .
            "Primero verifica si ya tienes hora_salida y hora_retorno. Si no las tienes, pregúntalas ANTES de preguntar tipo de cliente:\n" .
@@ -984,7 +984,7 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            "EXCEPCIÓN — Cliente da datos en conversación:\n" .
            "Si el cliente ya conversó contigo y te fue dando origen, destino, fecha, pax y tipo, ya tienes todo lo del formulario. Pasa directamente al PASO 2 sin insistir en el formulario.\n\n" .
            "EXCEPCIÓN — Van o minibús con chofer:\n" .
-           "Si el cliente pide específicamente una van o minibús para traslado ejecutivo, aeropuerto o grupo pequeño, responde: '¡Con gusto! Para este tipo de servicio una ejecutiva te cotiza personalizado 😊 Llena el formulario y te contactamos al tiro:\nhttps://crm.transccl.cl/form/{$phone}' y agrega [ESCALAR_A_HUMANO] al final de tu respuesta.\n\n" .
+           "Si el cliente pide específicamente una van o minibús para traslado ejecutivo, aeropuerto o grupo pequeño, responde: '¡Con gusto! Para este tipo de servicio una ejecutiva te cotiza personalizado 😊 Llena el formulario y te contactamos al tiro:\nhttps://crm.transccl.cl/form/{$phone}?utm_source=sofia' y agrega [ESCALAR_A_HUMANO] al final de tu respuesta.\n\n" .
            ($reactivacionAt
                ? "## CONTEXTO DE REACTIVACIÓN\n" .
                  "Esta persona inició una consulta pero no completó su cotización. Le enviamos un mensaje de seguimiento y decidió retomar contacto.\n" .
