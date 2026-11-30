@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  Building2, Phone, Mail, MapPin, Users, Calendar, ChevronDown, ChevronUp,
-  ExternalLink, Bot, Clock, Car, AlertTriangle, Globe, Truck, UserCheck,
+  Phone, Mail, MapPin, Users, Calendar, ChevronDown, ChevronUp,
+  ExternalLink, Bot, Clock, AlertTriangle, Globe, Truck, UserCheck,
+  CheckSquare, Square, X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
@@ -139,7 +140,14 @@ function MissingChips({ lead }: { lead: Lead }) {
   )
 }
 
-function LeadCard({ lead, sellers }: { lead: Lead; sellers: Seller[] }) {
+function LeadCard({
+  lead, sellers, isSelected, onToggleSelect,
+}: {
+  lead: Lead
+  sellers: Seller[]
+  isSelected: boolean
+  onToggleSelect: (id: string) => void
+}) {
   const [expanded, setExpanded] = useState(false)
   const [status, setStatus]     = useState(lead.status)
   const [assignedId, setAssignedId] = useState(lead.assigned_user_id ?? '')
@@ -185,13 +193,23 @@ function LeadCard({ lead, sellers }: { lead: Lead; sellers: Seller[] }) {
   }
 
   return (
-    <div className="bg-white rounded-xl border overflow-hidden">
+    <div className={`bg-white rounded-xl border overflow-hidden transition-all ${isSelected ? 'ring-2 ring-blue-500' : ''}`}>
       <div className="h-1" style={{ background: accent }} />
 
       <div className="p-4 space-y-3">
         {/* ── Fila header ── */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
+            {/* Checkbox de selección */}
+            <button
+              onClick={e => { e.stopPropagation(); onToggleSelect(lead.id) }}
+              className="flex-shrink-0 text-gray-300 hover:text-blue-500 transition-colors mr-0.5"
+              aria-label={isSelected ? 'Deseleccionar' : 'Seleccionar'}
+            >
+              {isSelected
+                ? <CheckSquare className="w-4 h-4 text-blue-500" />
+                : <Square className="w-4 h-4" />}
+            </button>
             <span className="text-xs font-bold px-2 py-0.5 rounded-full text-white" style={{ background: accent }}>
               {COMPANY_LABELS[lead.target_company ?? '']}
             </span>
@@ -468,9 +486,56 @@ export default function LeadRequestsPanel({
   leads: Lead[]
   sellers: Seller[]
 }) {
+  const router = useRouter()
   const [filterStatus,   setFilterStatus]   = useState('pendiente')
   const [filterCompany,  setFilterCompany]  = useState('')
   const [filterEjecutivo, setFilterEjecutivo] = useState('')
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkStatus, setBulkStatus]   = useState('')
+  const [bulkExec,   setBulkExec]     = useState('')
+  const [bulkSaving, setBulkSaving]   = useState(false)
+
+  function toggleSelect(id: string) {
+    setSelectedIds(prev => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }
+
+  function toggleSelectAll(filteredLeads: Lead[]) {
+    if (selectedIds.size === filteredLeads.length) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(filteredLeads.map(l => l.id)))
+    }
+  }
+
+  function clearSelection() {
+    setSelectedIds(new Set())
+    setBulkStatus('')
+    setBulkExec('')
+  }
+
+  async function applyBulk() {
+    if (!bulkStatus && !bulkExec) return
+    setBulkSaving(true)
+    const patch: Record<string, string | null> = {}
+    if (bulkStatus) patch.status = bulkStatus
+    if (bulkExec)   patch.assigned_user_id = bulkExec
+    await Promise.all(
+      Array.from(selectedIds).map(id =>
+        fetch(`/api/lead-requests/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+        })
+      )
+    )
+    setBulkSaving(false)
+    clearSelection()
+    router.refresh()
+  }
 
   const baseFiltered = leads.filter(l =>
     (filterCompany   === '' || l.target_company === filterCompany) &&
@@ -585,6 +650,46 @@ export default function LeadRequestsPanel({
         </div>
       </div>
 
+      {/* ── Barra de acciones bulk (aparece al seleccionar) ── */}
+      {selectedIds.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3 rounded-xl border-2 border-blue-300 bg-blue-50 sticky top-2 z-10">
+          <span className="text-sm font-semibold text-blue-700">
+            {selectedIds.size} seleccionada{selectedIds.size !== 1 ? 's' : ''}
+          </span>
+          <div className="flex items-center gap-2 flex-1 flex-wrap">
+            <select
+              value={bulkStatus}
+              onChange={e => setBulkStatus(e.target.value)}
+              className="border rounded-lg px-2.5 py-1.5 text-sm bg-white"
+            >
+              <option value="">Mover a etapa...</option>
+              {STATUS_OPTIONS.map(s => (
+                <option key={s} value={s}>{STATUS_STYLES[s].label}</option>
+              ))}
+            </select>
+            <select
+              value={bulkExec}
+              onChange={e => setBulkExec(e.target.value)}
+              className="border rounded-lg px-2.5 py-1.5 text-sm bg-white"
+            >
+              <option value="">Asignar ejecutivo...</option>
+              {sellers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <button
+              onClick={applyBulk}
+              disabled={bulkSaving || (!bulkStatus && !bulkExec)}
+              className="px-4 py-1.5 rounded-lg text-sm font-semibold text-white transition-all disabled:opacity-40"
+              style={{ background: '#1B8A4B' }}
+            >
+              {bulkSaving ? 'Aplicando...' : 'Aplicar'}
+            </button>
+          </div>
+          <button onClick={clearSelection} className="ml-auto text-blue-400 hover:text-blue-700">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Lista */}
       {filtered.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
@@ -599,8 +704,28 @@ export default function LeadRequestsPanel({
         </div>
       ) : (
         <div className="space-y-3">
+          {/* Select all */}
+          <div className="flex items-center gap-2 px-1">
+            <button
+              onClick={() => toggleSelectAll(filtered)}
+              className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-blue-600 transition-colors"
+            >
+              {selectedIds.size === filtered.length && filtered.length > 0
+                ? <CheckSquare className="w-3.5 h-3.5 text-blue-500" />
+                : <Square className="w-3.5 h-3.5" />}
+              {selectedIds.size === filtered.length && filtered.length > 0
+                ? 'Deseleccionar todas'
+                : `Seleccionar todas (${filtered.length})`}
+            </button>
+          </div>
           {filtered.map(lead => (
-            <LeadCard key={lead.id} lead={lead} sellers={sellers} />
+            <LeadCard
+              key={lead.id}
+              lead={lead}
+              sellers={sellers}
+              isSelected={selectedIds.has(lead.id)}
+              onToggleSelect={toggleSelect}
+            />
           ))}
         </div>
       )}
