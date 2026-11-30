@@ -9,6 +9,17 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
+type LeadEvent = {
+  id: string
+  lead_id: string
+  type: 'status_change' | 'assigned' | 'created'
+  from_status?: string | null
+  to_status?: string | null
+  user_name?: string | null
+  note?: string | null
+  created_at: string
+}
+
 type Lead = {
   id: string
   created_at?: string
@@ -50,6 +61,7 @@ type Lead = {
   updated_by_email?: string
   status_changed_at?: string
   profiles?: { name: string } | null
+  events?: LeadEvent[]
 }
 
 type Seller = { id: string; name: string }
@@ -108,6 +120,83 @@ function formatShortDate(d: string) {
 function formatHour(h: string) {
   // "14:30:00" → "14:30"
   return h?.slice(0, 5) ?? h
+}
+
+/** Tiempo transcurrido legible */
+function elapsed(from: string, to?: string): string {
+  const ms  = new Date(to ?? Date.now()).getTime() - new Date(from).getTime()
+  const min = Math.floor(ms / 60000)
+  if (min < 60)   return `${min} min`
+  const hrs = Math.floor(min / 60)
+  if (hrs < 24)   return `${hrs} h`
+  const days = Math.floor(hrs / 24)
+  return `${days} día${days !== 1 ? 's' : ''}`
+}
+
+/** Badge de tiempo en etapa actual */
+function ElapsedBadge({ lead }: { lead: Lead }) {
+  const ref  = lead.status_changed_at ?? lead.created_at
+  if (!ref) return null
+  const ms   = Date.now() - new Date(ref).getTime()
+  const days = ms / 86400000
+  const color = days < 1
+    ? { bg: '#f0fdf4', text: '#166534' }
+    : days < 3
+    ? { bg: '#fefce8', text: '#854d0e' }
+    : { bg: '#fef2f2', text: '#991b1b' }
+  return (
+    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
+      style={{ background: color.bg, color: color.text }}>
+      {elapsed(ref)} en {STATUS_STYLES[lead.status]?.label ?? lead.status}
+    </span>
+  )
+}
+
+/** Mini-timeline de eventos */
+function LeadTimeline({ lead }: { lead: Lead }) {
+  if (!lead.created_at) return null
+  const events = lead.events ?? []
+  const all = [
+    { label: 'Ingresó', date: lead.created_at, detail: null },
+    ...events.map(e => ({
+      label: e.type === 'status_change'
+        ? `→ ${STATUS_STYLES[e.to_status ?? '']?.label ?? e.to_status}`
+        : e.type === 'assigned' && e.note
+        ? `Asignado a ${e.note}`
+        : 'Gestión',
+      date: e.created_at,
+      detail: e.user_name,
+    })),
+  ]
+  return (
+    <div className="mt-2 space-y-1">
+      <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-1">Historial</p>
+      {all.map((ev, i) => {
+        const prev = i > 0 ? all[i - 1].date : null
+        return (
+          <div key={i} className="flex items-start gap-2 text-xs">
+            <div className="flex flex-col items-center mt-0.5">
+              <div className="w-1.5 h-1.5 rounded-full bg-gray-400 flex-shrink-0" />
+              {i < all.length - 1 && <div className="w-px flex-1 bg-gray-200 my-0.5" style={{ minHeight: 10 }} />}
+            </div>
+            <div className="flex-1 pb-1">
+              <span className="font-medium text-gray-700">{ev.label}</span>
+              {ev.detail && <span className="text-gray-400"> · {ev.detail}</span>}
+              <span className="text-gray-400 ml-2">
+                {new Date(ev.date).toLocaleString('es-CL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+              </span>
+              {prev && (
+                <span className="ml-2 text-[10px] rounded-full px-1.5 py-px"
+                  style={{ background: '#f1f5f9', color: '#64748b' }}>
+                  {elapsed(prev, ev.date)} después
+                </span>
+              )}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 /** Chips amarillos de campos críticos faltantes */
@@ -234,6 +323,7 @@ function LeadCard({
                 <Globe className="w-2.5 h-2.5" />{utmInfo.label}
               </span>
             )}
+            <ElapsedBadge lead={lead} />
           </div>
           <div className="text-right flex-shrink-0 space-y-1">
             <p className="text-xs text-gray-400 whitespace-nowrap">
@@ -474,6 +564,9 @@ function LeadCard({
               {startingAgent ? 'Iniciando…' : 'Agente IA'}
             </Button>
           </div>
+          <div className="pt-2 border-t" style={{ borderColor: '#e5e7eb' }}>
+            <LeadTimeline lead={lead} />
+          </div>
         </div>
       )}
     </div>
@@ -494,6 +587,7 @@ export default function LeadRequestsPanel({
   const [bulkStatus, setBulkStatus]   = useState('')
   const [bulkExec,   setBulkExec]     = useState('')
   const [bulkSaving, setBulkSaving]   = useState(false)
+  const [sortAsc,    setSortAsc]      = useState(false)
 
   function toggleSelect(id: string) {
     setSelectedIds(prev => {
@@ -562,7 +656,10 @@ export default function LeadRequestsPanel({
 
   const filtered = baseFiltered
     .filter(l => filterStatus === '' || l.status === filterStatus)
-    .sort((a, b) => new Date(b.created_at ?? 0).getTime() - new Date(a.created_at ?? 0).getTime())
+    .sort((a, b) => {
+      const diff = new Date(a.created_at ?? 0).getTime() - new Date(b.created_at ?? 0).getTime()
+      return sortAsc ? diff : -diff
+    })
 
   return (
     <div className="space-y-4">
@@ -636,7 +733,15 @@ export default function LeadRequestsPanel({
             filterStatus === '' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-400'
           }`}>{countByStatus['']}</span>
         </button>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex gap-2 items-center">
+          <button
+            onClick={() => setSortAsc(v => !v)}
+            title={sortAsc ? 'Más antiguos primero' : 'Más recientes primero'}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-all flex items-center gap-1"
+            style={{ background: 'white', color: '#6b7280', borderColor: '#e5e7eb' }}
+          >
+            {sortAsc ? '↑ Más antiguos' : '↓ Más recientes'}
+          </button>
           {(['', 'transccl', 'tks', 'trackingccl'] as const).map(c => (
             <button key={c} onClick={() => setFilterCompany(c)}
               className="px-3 py-1.5 rounded-lg text-xs font-medium border transition-all"
