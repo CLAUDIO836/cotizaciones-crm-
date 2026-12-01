@@ -178,6 +178,7 @@ function DateRangePicker({
       if (calStart === dateStr(y.getFullYear(), y.getMonth()+1, y.getDate())) return 'Ayer'
       return calStart
     }
+    if (calStart === '2020-01-01' && calEnd === todayStr) return 'Todo'
     const f30 = new Date(now); f30.setDate(now.getDate() - 29)
     if (calStart === dateStr(f30.getFullYear(), f30.getMonth()+1, f30.getDate()) && calEnd === todayStr)
       return 'Últimos 30 días'
@@ -215,6 +216,8 @@ function DateRangePicker({
     } else if (type === 'last30') {
       const f = new Date(now); f.setDate(now.getDate() - 29)
       onChange(dateStr(f.getFullYear(), f.getMonth()+1, f.getDate()), todayStr)
+    } else if (type === 'all') {
+      onChange('2020-01-01', todayStr)
     }
     setOpen(false)
   }
@@ -242,6 +245,7 @@ function DateRangePicker({
       const f = new Date(now); f.setDate(now.getDate() - 29)
       return calStart === dateStr(f.getFullYear(), f.getMonth()+1, f.getDate()) && calEnd === todayStr
     }
+    if (type === 'all') return calStart === '2020-01-01' && calEnd === todayStr
     return false
   }
 
@@ -303,6 +307,7 @@ function DateRangePicker({
                 ['Ayer',            'yesterday'],
                 ['Esta semana',     'week'],
                 ['Últimos 30 días', 'last30'],
+                ['Todo',            'all'],
               ] as [string, string][]).map(([lbl, key]) => (
                 <button key={key} onClick={() => quickSelect(key)}
                   className="w-full text-left px-4 py-2.5 text-sm transition-colors"
@@ -394,10 +399,14 @@ export default function DashboardClient({
     return filtered.filter(q => { const ds = getDateFn(q); return ds >= from && ds <= to })
   }, [filtered, range, getDateFn])
 
-  // Los tres KPIs miden gestión real: abiertas por created_at, ganadas/perdidas por updated_at
+  // En single day: won/lost = actividad del día; open = snapshot actual (total en progreso)
+  // En rango multi-día: todos por fecha_salida
   const wonInRange  = inRange.filter(q => q.status === 'won')
-  const openInRange = inRange.filter(q => q.status === 'open')
   const lostInRange = inRange.filter(q => q.status === 'lost')
+  // "Abiertas" en modo single day = todos los actualmente open (sin filtro de fecha)
+  const openInRange = isSingleDay
+    ? filtered.filter(q => q.status === 'open')
+    : inRange.filter(q => q.status === 'open')
 
   // Creadas en el rango (por fecha de creación, independiente del estado actual)
   const createdInRange = useMemo(() => {
@@ -543,7 +552,7 @@ export default function DashboardClient({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <KpiCard label="Creadas" count={createdInRange.length} monto={sum(createdInRange)} color="#6b7280" bg="#f3f4f6" />
           <KpiCard label="Ganadas" count={wonInRange.length} monto={sum(wonInRange)} color="#1B8A4B" bg="#f0fdf4" />
-          <KpiCard label="Abiertas" count={openInRange.length} monto={sum(openInRange)} color="#3b82f6" bg="#eff6ff" />
+          <KpiCard label={isSingleDay ? 'En progreso' : 'Abiertas'} count={openInRange.length} monto={sum(openInRange)} color="#3b82f6" bg="#eff6ff" />
           <KpiCard label="Perdidas" count={lostInRange.length} monto={sum(lostInRange)} color="#ef4444" bg="#fef2f2" />
         </div>
       </div>
@@ -602,7 +611,9 @@ export default function DashboardClient({
           <div className="px-5 py-4 border-b">
             <h2 className="font-semibold text-gray-900">
               Por ejecutiva
-              <span className="text-xs text-gray-400 font-normal ml-2">({rangeDescription})</span>
+              <span className="text-xs text-gray-400 font-normal ml-2">
+                {isSingleDay ? `(${rangeDescription} · Ab. = total en progreso)` : `(${rangeDescription})`}
+              </span>
             </h2>
           </div>
           <table className="w-full text-sm">
@@ -623,7 +634,10 @@ export default function DashboardClient({
                   const pqs = inRange.filter(q => q.vendedor_id === p.id)
                   const wonQ  = pqs.filter(q => q.status === 'won')
                   const lostQ = pqs.filter(q => q.status === 'lost')
-                  const openQ = pqs.filter(q => q.status === 'open')
+                  // En single day: open es snapshot de todos los activos del ejecutivo
+                  const openQ = isSingleDay
+                    ? filtered.filter(q => q.vendedor_id === p.id && q.status === 'open')
+                    : pqs.filter(q => q.status === 'open')
                   return {
                     name:      p.name,
                     open:      openQ.length,
