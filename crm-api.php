@@ -9397,5 +9397,24 @@ if ($action === 'stg_conv_list') {
     ok(['conversations' => $stmt->fetchAll(), 'viewer' => ['id' => $authUser['id'], 'role' => $authUser['role']]]);
 }
 
+// ── Vincular lead a cotización existente ──────────────────────────────────────
+if ($action === 'lead_link_quotation') {
+    requireAuth();
+    $b = body();
+    $leadId = $b['lead_id'] ?? null;
+    $quotationNumber = trim($b['quotation_number'] ?? '');
+    if (!$leadId || !$quotationNumber) err('lead_id y quotation_number requeridos');
+    // Buscar la cotización por número (strip # si viene con #)
+    $quotationNumber = ltrim($quotationNumber, '#');
+    $q = db()->prepare("SELECT id, number FROM quotations WHERE number = ? LIMIT 1");
+    $q->execute([$quotationNumber]);
+    $quotation = $q->fetch();
+    if (!$quotation) err("Cotización #$quotationNumber no encontrada", 404);
+    // Vincular
+    try { db()->exec("ALTER TABLE quotations ADD COLUMN lead_id CHAR(36) NULL"); } catch (PDOException $e) {}
+    db()->prepare("UPDATE quotations SET lead_id = ? WHERE id = ?")->execute([$leadId, $quotation['id']]);
+    ok(['quotation_id' => $quotation['id'], 'quotation_number' => $quotation['number']]);
+}
+
 // ── Not found ─────────────────────────────────────────────────────────────────
 err("Acción '$action' no encontrada", 404);

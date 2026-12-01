@@ -245,6 +245,11 @@ function LeadCard({
   const [notes, setNotes]       = useState(lead.crm_notes ?? '')
   const [saving, setSaving]     = useState(false)
   const [startingAgent, setStartingAgent] = useState(false)
+  const [linkedQuotation, setLinkedQuotation] = useState<{ id: string; number: string } | null>(
+    lead.quotation_id && lead.quotation_number ? { id: lead.quotation_id, number: lead.quotation_number } : null
+  )
+  const [linkInput, setLinkInput] = useState('')
+  const [linking, setLinking]    = useState(false)
   const router = useRouter()
 
   const accent      = COMPANY_COLORS[lead.target_company ?? ''] ?? '#6b7280'
@@ -283,6 +288,24 @@ function LeadCard({
     router.refresh()
   }
 
+  async function linkQuotation() {
+    if (!linkInput.trim()) return
+    setLinking(true)
+    try {
+      const res = await fetch('/api/lead-requests/link-quotation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lead_id: lead.id, quotation_number: linkInput.trim() }),
+      })
+      const data = await res.json()
+      if (!res.ok) { alert(data.error ?? 'Error al vincular'); return }
+      setLinkedQuotation({ id: data.quotation_id, number: data.quotation_number })
+      setLinkInput('')
+    } finally {
+      setLinking(false)
+    }
+  }
+
   return (
     <div className={`bg-white rounded-xl border overflow-hidden transition-all ${isSelected ? 'ring-2 ring-blue-500' : ''}`}>
       <div className="h-1" style={{ background: accent }} />
@@ -307,12 +330,12 @@ function LeadCard({
             <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={statusStyle}>
               {statusStyle.label}
             </span>
-            {lead.quotation_number && (
-              <a href={`/cotizaciones/${lead.quotation_id}/editar`} target="_blank"
+            {linkedQuotation && (
+              <a href={`/cotizaciones/${linkedQuotation.id}/editar`} target="_blank"
                 className="text-xs px-2 py-0.5 rounded-full font-bold flex items-center gap-1 hover:opacity-80"
                 style={{ background: '#dcfce7', color: '#166534', border: '1px solid #86efac' }}
                 onClick={e => e.stopPropagation()}>
-                <FileText className="w-3 h-3" />#{lead.quotation_number}
+                <FileText className="w-3 h-3" />#{linkedQuotation.number}
               </a>
             )}
             {lead.tipo_servicio && (
@@ -574,6 +597,25 @@ function LeadCard({
               {startingAgent ? 'Iniciando…' : 'Agente IA'}
             </Button>
           </div>
+          {status === 'convertido' && !linkedQuotation && (
+            <div className="rounded-lg border p-3 space-y-2" style={{ background: '#f0fdf4', borderColor: '#86efac' }}>
+              <p className="text-xs font-semibold text-green-800">Vincular cotización existente</p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  className="flex-1 border rounded-lg px-2.5 py-1.5 text-sm bg-white"
+                  placeholder="Número de cotización (ej: 47406)"
+                  value={linkInput}
+                  onChange={e => setLinkInput(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && linkQuotation()}
+                />
+                <Button size="sm" onClick={linkQuotation} disabled={linking || !linkInput.trim()}
+                  style={{ background: '#1B8A4B' }} className="text-white">
+                  {linking ? '...' : 'Vincular'}
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="pt-2 border-t" style={{ borderColor: '#e5e7eb' }}>
             <LeadTimeline lead={lead} />
           </div>
