@@ -81,6 +81,8 @@ export default async function EditarCotizacionPage({ params, searchParams }: { p
     notes: q.notes,
     terms: q.terms,
     tax_pct: q.tax_pct,
+    total: q.total ?? 0,
+    subtotal: q.subtotal ?? 0,
     pipedrive_deal_id: q.pipedrive_deal_id ?? null,
     periodo_label: q.periodo_label ?? null,
     items: (q.quotation_items ?? [])

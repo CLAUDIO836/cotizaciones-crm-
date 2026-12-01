@@ -216,6 +216,8 @@ interface Props {
     notes?: string
     terms?: string
     tax_pct: number
+    total?: number
+    subtotal?: number
     items: Item[]
     clients?: { email?: string; telefono_celular?: string }
     pipedrive_deal_id?: string | null
@@ -400,11 +402,18 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
   const initialIsDiario = pipelines.find(p => p.id === (quotation?.pipeline_id ?? ''))?.name?.toLowerCase().includes('diario') ?? false
 
   // Ítems (parsear description JSON si viene de modo Diario)
-  const [items, setItems] = useState<Item[]>(
-    quotation?.items?.length
-      ? quotation.items.map(parseItemDescription)
-      : [initialIsDiario ? { ...DEFAULT_DIARIO_ITEM } : { ...DEFAULT_ITEM }]
-  )
+  const [items, setItems] = useState<Item[]>(() => {
+    if (quotation?.items?.length) {
+      return quotation.items.map(parseItemDescription)
+    }
+    // Cotización de backfill: tiene total pero sin items → preservar el monto
+    if (quotation && Number(quotation.total) > 0) {
+      const base = initialIsDiario ? { ...DEFAULT_DIARIO_ITEM } : { ...DEFAULT_ITEM }
+      const subtotalBase = Number(quotation.subtotal) || Number(quotation.total)
+      return [{ ...base, description: base.description || 'Servicio de transporte', unit_price: subtotalBase }]
+    }
+    return [initialIsDiario ? { ...DEFAULT_DIARIO_ITEM } : { ...DEFAULT_ITEM }]
+  })
 
   const [companyId, setCompanyId] = useState(() => quotation?.company_id ?? (companies.length === 1 ? companies[0].id : ''))
   const [contactId, setContactId] = useState<string | null>(quotation?.contact_id ?? null)
