@@ -8,6 +8,7 @@ import QuotationsList from '@/components/quotations/QuotationsList'
 import EtapaKanban from '@/components/quotations/EtapaKanban'
 import TimelineView from '@/components/quotations/TimelineView'
 import PipelineFilter from '@/components/quotations/PipelineFilter'
+import ExportButton from '@/components/quotations/ExportButton'
 
 export default async function CotizacionesPage({
   searchParams,
@@ -58,6 +59,16 @@ export default async function CotizacionesPage({
     pipeline_color: (q as { pipeline_color?: string }).pipeline_color ?? pipelineMap[q.pipeline_id ?? '']?.color ?? null,
   }))
 
+  // Etiqueta de filtro activo para nombre de archivo exportado
+  const MONTHS_ES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
+  let filterLabel: string | undefined
+  if (params.month) {
+    const [y, m] = params.month.split('-')
+    filterLabel = `${MONTHS_ES[parseInt(m) - 1] ?? m} ${y}`
+  } else if (params.fecha_desde || params.fecha_hasta) {
+    filterLabel = [params.fecha_desde, params.fecha_hasta].filter(Boolean).join(' al ')
+  }
+
   // Totales para mostrar en los filtros
   const total = enrichedQuotations.length
   const won = enrichedQuotations.filter(q => q.status === 'won').length
@@ -102,6 +113,8 @@ export default async function CotizacionesPage({
               )
             })}
           </div>
+
+          <ExportButton quotations={enrichedQuotations} filterLabel={filterLabel} />
 
           {!isReadOnly && (
             <Link href="/cotizaciones/nueva">
