@@ -20,6 +20,8 @@ export default async function CotizacionesPage({
     company?: string
     q?: string
     view?: string
+    fecha_desde?: string
+    fecha_hasta?: string
   }>
 }) {
   const params = await searchParams
@@ -38,6 +40,8 @@ export default async function CotizacionesPage({
     const [y, m] = params.month.split('-')
     qFilters.year = y; qFilters.month = m
   }
+  if (params.fecha_desde) qFilters.fecha_desde = params.fecha_desde
+  if (params.fecha_hasta) qFilters.fecha_hasta = params.fecha_hasta
 
   const [quotations, pipelines, companies, vendedores] = await Promise.all([
     fetchQuotationsSummary(qFilters),
@@ -119,6 +123,8 @@ export default async function CotizacionesPage({
         currentVendedor={params.vendedor}
         currentCompany={params.company}
         currentQ={params.q}
+        currentFechaDesde={params.fecha_desde}
+        currentFechaHasta={params.fecha_hasta}
         currentParams={params}
         isAdmin={isAdmin}
       />

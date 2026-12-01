@@ -16,12 +16,14 @@ interface Props {
   currentVendedor?: string
   currentCompany?: string
   currentQ?: string
+  currentFechaDesde?: string
+  currentFechaHasta?: string
   currentParams: Record<string, string | undefined>
   isAdmin: boolean
 }
 
 export default function PipelineFilter({
-  pipelines, vendedores, companies, currentPipeline, currentVendedor, currentCompany, currentQ, currentParams, isAdmin
+  pipelines, vendedores, companies, currentPipeline, currentVendedor, currentCompany, currentQ, currentFechaDesde, currentFechaHasta, currentParams, isAdmin
 }: Props) {
   const router = useRouter()
   const [openPipeline, setOpenPipeline] = useState(false)
@@ -89,6 +91,42 @@ export default function PipelineFilter({
           <button
             onClick={() => { setSearchInput(''); navigateSearch('') }}
             className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* Rango fecha servicio */}
+      <div className="flex items-center gap-1.5">
+        <span className="text-xs text-gray-400 font-medium whitespace-nowrap">📅 Servicio:</span>
+        <input
+          type="date"
+          value={currentFechaDesde ?? ''}
+          onChange={e => navigate('fecha_desde', e.target.value || undefined)}
+          className="py-1.5 px-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-200 focus:border-green-400 w-36"
+          style={currentFechaDesde ? { borderColor: '#1B8A4B' } : { borderColor: '#e5e7eb' }}
+        />
+        <span className="text-xs text-gray-400">—</span>
+        <input
+          type="date"
+          value={currentFechaHasta ?? ''}
+          onChange={e => navigate('fecha_hasta', e.target.value || undefined)}
+          className="py-1.5 px-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-green-200 focus:border-green-400 w-36"
+          style={currentFechaHasta ? { borderColor: '#1B8A4B' } : { borderColor: '#e5e7eb' }}
+        />
+        {(currentFechaDesde || currentFechaHasta) && (
+          <button
+            onClick={() => {
+              const next = { ...currentParams }
+              delete next.fecha_desde
+              delete next.fecha_hasta
+              const params = new URLSearchParams(
+                Object.entries(next).filter(([, v]) => Boolean(v)) as [string, string][]
+              )
+              router.push(`/cotizaciones?${params.toString()}`)
+            }}
+            className="text-gray-400 hover:text-red-500"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -224,7 +262,7 @@ export default function PipelineFilter({
       )}
 
       {/* Indicador de filtros activos */}
-      {(currentPipeline || currentVendedor || currentCompany || currentQ) && (
+      {(currentPipeline || currentVendedor || currentCompany || currentQ || currentFechaDesde || currentFechaHasta) && (
         <button
           onClick={() => {
             setSearchInput('')
@@ -233,6 +271,8 @@ export default function PipelineFilter({
             delete next.vendedor
             delete next.company
             delete next.q
+            delete next.fecha_desde
+            delete next.fecha_hasta
             const params = new URLSearchParams(
               Object.entries(next).filter(([, v]) => Boolean(v)) as [string, string][]
             )
