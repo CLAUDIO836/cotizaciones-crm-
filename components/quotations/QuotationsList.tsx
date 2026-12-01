@@ -1,12 +1,12 @@
 'use client'
 
 import { useRouter, usePathname } from 'next/navigation'
+import { useState } from 'react'
 import Link from 'next/link'
 import { formatCLP, formatDate, getStatusLabel } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Eye } from 'lucide-react'
+import { Eye, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react'
 
 interface Quotation {
   id: string
@@ -14,12 +14,16 @@ interface Quotation {
   status: string
   issue_date: string
   expiry_date?: string
+  fecha_salida?: string | null
   total: number
   client_name?: string
   vendedor_name?: string
   vendedor_id?: string
   payment_status?: string | null
 }
+
+type SortKey = 'fecha_salida' | 'issue_date' | 'total' | 'number'
+type SortDir = 'asc' | 'desc'
 
 interface Vendedor { id: string; name: string }
 
@@ -40,6 +44,32 @@ const STATUS_OPTIONS = [
 export default function QuotationsList({ quotations, vendedores, isAdmin, currentFilters }: Props) {
   const router = useRouter()
   const pathname = usePathname()
+  const [sortKey, setSortKey] = useState<SortKey>('fecha_salida')
+  const [sortDir, setSortDir] = useState<SortDir>('asc')
+
+  function toggleSort(key: SortKey) {
+    if (sortKey === key) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
+    else { setSortKey(key); setSortDir('asc') }
+  }
+
+  const sorted = [...quotations].sort((a, b) => {
+    let av: string | number | null = null
+    let bv: string | number | null = null
+    if (sortKey === 'fecha_salida') { av = a.fecha_salida ?? a.issue_date; bv = b.fecha_salida ?? b.issue_date }
+    else if (sortKey === 'issue_date') { av = a.issue_date; bv = b.issue_date }
+    else if (sortKey === 'total') { av = a.total; bv = b.total }
+    else if (sortKey === 'number') { av = a.number; bv = b.number }
+    if (av == null && bv == null) return 0
+    if (av == null) return 1
+    if (bv == null) return -1
+    const cmp = av < bv ? -1 : av > bv ? 1 : 0
+    return sortDir === 'asc' ? cmp : -cmp
+  })
+
+  function SortIcon({ k }: { k: SortKey }) {
+    if (sortKey !== k) return <ArrowUpDown className="w-3 h-3 ml-1 inline opacity-40" />
+    return sortDir === 'asc' ? <ArrowUp className="w-3 h-3 ml-1 inline text-green-600" /> : <ArrowDown className="w-3 h-3 ml-1 inline text-green-600" />
+  }
 
   function updateFilter(key: string, value: string | null) {
     const params = new URLSearchParams()
@@ -102,25 +132,25 @@ export default function QuotationsList({ quotations, vendedores, isAdmin, curren
         <table className="w-full text-sm">
           <thead className="bg-gray-50 border-b">
             <tr>
-              <th className="text-left px-4 py-3 font-medium text-gray-500">N°</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-500 cursor-pointer select-none" onClick={() => toggleSort('number')}>N° <SortIcon k="number" /></th>
               <th className="text-left px-4 py-3 font-medium text-gray-500">Cliente</th>
               {isAdmin && <th className="text-left px-4 py-3 font-medium text-gray-500">Vendedor</th>}
               <th className="text-left px-4 py-3 font-medium text-gray-500">Estado</th>
-              <th className="text-left px-4 py-3 font-medium text-gray-500">Emisión</th>
-              <th className="text-left px-4 py-3 font-medium text-gray-500">Vencimiento</th>
-              <th className="text-right px-4 py-3 font-medium text-gray-500">Total</th>
+              <th className="text-left px-4 py-3 font-medium text-gray-500 cursor-pointer select-none" onClick={() => toggleSort('fecha_salida')}>Fecha Servicio <SortIcon k="fecha_salida" /></th>
+              <th className="text-left px-4 py-3 font-medium text-gray-500 cursor-pointer select-none" onClick={() => toggleSort('issue_date')}>Emisión <SortIcon k="issue_date" /></th>
+              <th className="text-right px-4 py-3 font-medium text-gray-500 cursor-pointer select-none" onClick={() => toggleSort('total')}>Total <SortIcon k="total" /></th>
               <th className="px-4 py-3"></th>
             </tr>
           </thead>
           <tbody>
-            {quotations.length === 0 ? (
+            {sorted.length === 0 ? (
               <tr>
                 <td colSpan={isAdmin ? 8 : 7} className="text-center py-12 text-gray-400">
                   No se encontraron cotizaciones
                 </td>
               </tr>
             ) : (
-              quotations.map(q => {
+              sorted.map(q => {
                 const { label, color } = getStatusLabel(q.status)
                 return (
                   <tr key={q.id} className="border-b last:border-0" style={q.status === 'won' ? { background: '#f0fdf4' } : undefined}>
@@ -137,8 +167,8 @@ export default function QuotationsList({ quotations, vendedores, isAdmin, curren
                         )}
                       </div>
                     </td>
+                    <td className="px-4 py-3 text-gray-500 font-medium">{q.fecha_salida ? formatDate(q.fecha_salida) : '—'}</td>
                     <td className="px-4 py-3 text-gray-500">{formatDate(q.issue_date)}</td>
-                    <td className="px-4 py-3 text-gray-500">{q.expiry_date ? formatDate(q.expiry_date) : '—'}</td>
                     <td className="px-4 py-3 text-right font-medium text-gray-900">{formatCLP(q.total)}</td>
                     <td className="px-4 py-3">
                       <Link href={`/cotizaciones/${q.id}`} className="text-blue-600 hover:text-blue-800">
