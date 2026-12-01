@@ -430,6 +430,8 @@ export interface LeadRequest {
   profiles?: { name: string } | null
   ip_address?: string
   created_at: string
+  quotation_number?: string | null
+  quotation_id?: string | null
 }
 
 export interface Contract {

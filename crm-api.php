@@ -925,6 +925,7 @@ if ($action === 'quotations_create') {
     $id = uuid();
     // Auto-migrate: agregar periodo_label si no existe
     try { db()->exec("ALTER TABLE quotations ADD COLUMN periodo_label VARCHAR(50) NULL"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE quotations ADD COLUMN lead_id CHAR(36) NULL"); } catch (Exception $e) {}
     try {
     // Número temporal generado exclusivamente en el backend a partir del UUID interno.
     // Formato: TMP-{primeros 8 caracteres del UUID en mayúsculas}.
@@ -959,9 +960,9 @@ if ($action === 'quotations_create') {
         INSERT INTO quotations (id,number,status,etapa,company,company_id,issue_date,expiry_date,
           subtotal,tax_pct,total,notes,terms,desde,hasta,desde_lat,desde_lng,hasta_lat,hasta_lng,
           distancia_km,fecha_salida,hora_salida,fecha_retorno,hora_retorno,user_id,client_id,pipeline_id,pipedrive_deal_id,
-          vehicle_type,observaciones,contact_id,descuento_pct,periodo_label,
+          vehicle_type,observaciones,contact_id,descuento_pct,periodo_label,lead_id,
           pd_sync_status,pdf_upload_status)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ')->execute([
         $id, $number,
         $b['status'] ?? 'open', $b['etapa'] ?? 'lead',
@@ -976,11 +977,11 @@ if ($action === 'quotations_create') {
         $fechaSalida ?: null, $horaSalida ?: null,
         $fechaRetorno ?: null, $horaRetorno ?: null,
         $b['user_id'] ?: $user['id'], $b['client_id'] ?? null,
-        $b['pipeline_id'] ?? null, $b['pipedrive_deal_id'] ?? null,  // pipedrive_deal_id: manual link o null hasta que lo asigna el upload
+        $b['pipeline_id'] ?? null, $b['pipedrive_deal_id'] ?? null,
         $b['vehicle_type'] ?? null, $b['observaciones'] ?? null,
         $b['contact_id'] ?? null, $b['descuento_pct'] ?? 0,
-        $b['periodo_label'] ?? null,
-        'pending', 'pending',  // estado inicial para cotizaciones nuevas
+        $b['periodo_label'] ?? null, $b['lead_id'] ?? null,
+        'pending', 'pending',
     ]);
 
     // Insert items
@@ -3470,14 +3471,18 @@ if ($action === 'leads_list') {
         INDEX idx_lead (lead_id), INDEX idx_created (created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"); } catch (PDOException $e) {}
 
+    try { db()->exec("ALTER TABLE quotations ADD COLUMN lead_id CHAR(36) NULL"); } catch (PDOException $e) {}
     $leads = db()->query("
         SELECT lr.*,
                pa.name  AS assigned_name,
                pu.name  AS updated_by_name,
-               pu.email AS updated_by_email
+               pu.email AS updated_by_email,
+               q.number AS quotation_number,
+               q.id     AS quotation_id
         FROM lead_requests lr
         LEFT JOIN profiles pa ON pa.id = lr.assigned_user_id
         LEFT JOIN profiles pu ON pu.id = lr.updated_by_id
+        LEFT JOIN quotations q ON q.lead_id = lr.id
         ORDER BY lr.created_at DESC
     ")->fetchAll();
 

@@ -192,6 +192,7 @@ interface Props {
   prefilledHoraRetorno?: string
   prefilledPassengers?: number
   prefilledVehicle?: string
+  prefilledLeadId?: string
   quotation?: {
     id: string
     number?: string
@@ -269,7 +270,7 @@ const DEFAULT_DIARIO_ITEM: Item = {
   ruta_nombre: '', desde_item: '', hasta_item: '', hora_salida_item: '', hora_retorno_item: '', tiene_paradas: false, obs_paradas: '',
 }
 
-export default function QuotationForm({ clients, pipelines = [], sellers = [], companies = [], userId, quotation, isStaging = false, prefilledPhone, prefilledName, prefilledRUT, prefilledEmail, prefilledService, prefilledOrigin, prefilledOriginPlaceId, prefilledDestination, prefilledDestinationPlaceId, prefilledDestinationLat, prefilledDestinationLng, prefilledKm, prefilledDate, prefilledHoraSalida, prefilledHoraRetorno, prefilledPassengers, prefilledVehicle }: Props) {
+export default function QuotationForm({ clients, pipelines = [], sellers = [], companies = [], userId, quotation, isStaging = false, prefilledPhone, prefilledName, prefilledRUT, prefilledEmail, prefilledService, prefilledOrigin, prefilledOriginPlaceId, prefilledDestination, prefilledDestinationPlaceId, prefilledDestinationLat, prefilledDestinationLng, prefilledKm, prefilledDate, prefilledHoraSalida, prefilledHoraRetorno, prefilledPassengers, prefilledVehicle, prefilledLeadId }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
 
@@ -764,6 +765,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
           total,
           notes: notes || null,
           terms: terms || null,
+          ...(!isEditing && prefilledLeadId ? { lead_id: prefilledLeadId } : {}),
           items: items.map((item, idx) => ({
             codigo: item.codigo || null,
             description: serializeItemDescription(item),
@@ -884,6 +886,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
           total,
           notes: notes || null,
           terms: terms || null,
+          ...(!isEditing && prefilledLeadId ? { lead_id: prefilledLeadId } : {}),
           ...(isDiario && periodoLabel ? { periodo_label: periodoLabel } : {}),
           ...(pipedriveDealIdState ? { pipedrive_deal_id: pipedriveDealIdState } : {}),
           items: items.map((item, idx) => ({

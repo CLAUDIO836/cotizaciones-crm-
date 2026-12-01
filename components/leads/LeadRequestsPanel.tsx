@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import {
   Phone, Mail, MapPin, Users, Calendar, ChevronDown, ChevronUp,
   ExternalLink, Bot, Clock, AlertTriangle, Globe, Truck, UserCheck,
-  CheckSquare, Square, X,
+  CheckSquare, Square, X, FileText,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
@@ -62,6 +62,8 @@ type Lead = {
   status_changed_at?: string
   profiles?: { name: string } | null
   events?: LeadEvent[]
+  quotation_number?: string | null
+  quotation_id?: string | null
 }
 
 type Seller = { id: string; name: string }
@@ -305,6 +307,14 @@ function LeadCard({
             <span className="text-xs px-2 py-0.5 rounded-full font-medium" style={statusStyle}>
               {statusStyle.label}
             </span>
+            {lead.quotation_number && (
+              <a href={`/cotizaciones/${lead.quotation_id}/editar`} target="_blank"
+                className="text-xs px-2 py-0.5 rounded-full font-bold flex items-center gap-1 hover:opacity-80"
+                style={{ background: '#dcfce7', color: '#166534', border: '1px solid #86efac' }}
+                onClick={e => e.stopPropagation()}>
+                <FileText className="w-3 h-3" />#{lead.quotation_number}
+              </a>
+            )}
             {lead.tipo_servicio && (
               <span className="text-xs px-2 py-0.5 rounded-full font-medium"
                 style={{ background: '#f0fdf4', color: '#166534', border: '1px solid #bbf7d0' }}>

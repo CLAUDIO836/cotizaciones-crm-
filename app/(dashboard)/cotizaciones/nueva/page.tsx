@@ -93,6 +93,7 @@ export default async function NuevaCotizacionPage({
         prefilledHoraRetorno={pHoraRet}
         prefilledPassengers={pPassengers !== undefined ? Number(pPassengers) : undefined}
         prefilledVehicle={pVehicle}
+        prefilledLeadId={params.lead_id}
       />
     </div>
   )
