@@ -1360,6 +1360,36 @@ if ($action === 'run_migration') {
         ok(['migration' => 'backfill_status_log', 'inserted' => $inserted, 'total_log_rows' => $total]);
     }
 
+    if ($num === 'fix_duplicate_numbers') {
+        $dupes = db()->query("
+            SELECT number, COUNT(*) as cnt
+            FROM quotations
+            WHERE is_deleted = 0 OR is_deleted IS NULL
+            GROUP BY number
+            HAVING cnt > 1
+        ")->fetchAll();
+        $fixed = 0;
+        $detail = [];
+        foreach ($dupes as $dupe) {
+            $rows = db()->prepare("
+                SELECT id, status, created_at
+                FROM quotations
+                WHERE number = ? AND (is_deleted = 0 OR is_deleted IS NULL)
+                ORDER BY
+                    CASE status WHEN 'won' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,
+                    created_at DESC
+            ");
+            $rows->execute([$dupe['number']]);
+            $allRows = $rows->fetchAll();
+            for ($i = 1; $i < count($allRows); $i++) {
+                db()->prepare("UPDATE quotations SET is_deleted = 1 WHERE id = ?")->execute([$allRows[$i]['id']]);
+                $fixed++;
+                $detail[] = ['number' => $dupe['number'], 'deleted_id' => $allRows[$i]['id'], 'status' => $allRows[$i]['status']];
+            }
+        }
+        ok(['migration' => 'fix_duplicate_numbers', 'duplicates_found' => count($dupes), 'rows_deleted' => $fixed, 'detail' => $detail]);
+    }
+
     if ($num === 'uppercase_client_names') {
         $updated = db()->exec("UPDATE clients SET name = UPPER(name) WHERE name REGEXP '[a-záéíóúüñ]' AND name IS NOT NULL");
         ok(['migration' => 'uppercase_client_names', 'updated' => $updated]);
