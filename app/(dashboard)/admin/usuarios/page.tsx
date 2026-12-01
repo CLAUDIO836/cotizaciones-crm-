@@ -4,7 +4,7 @@ import UsersManager from '@/components/admin/UsersManager'
 
 export default async function UsuariosPage() {
   const user = await getSession()
-  if (user?.role !== 'admin') redirect('/dashboard')
+  if (!['admin', 'superadmin'].includes(user?.role ?? '')) redirect('/dashboard')
   const users = await fetchProfiles()
 
   return (
