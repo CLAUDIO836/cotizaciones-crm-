@@ -2964,6 +2964,8 @@ if ($action === 'quotation_comprobantes_list') {
     try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN rejected_at DATETIME NULL"); } catch (Exception $e) {}
 
     try {
+        // Incluye comprobantes vía carta de aprobación + comprobantes directos del flujo manual
+        // (donde letter_token = quotation_id, subidos al confirmar negocio ganado manualmente)
         $stmt = db()->prepare("
             SELECT lc.id, lc.letter_token, lc.tipo, lc.filename, lc.content_type,
                    lc.uploaded_at, lc.amount, lc.validation_status,
@@ -2979,9 +2981,24 @@ if ($action === 'quotation_comprobantes_list') {
             LEFT JOIN profiles ps ON ps.id = lc.superadmin_ok_by
             LEFT JOIN profiles pr ON pr.id = lc.rejected_by
             WHERE CONVERT(al.quotation_id USING latin1) = ?
-            ORDER BY lc.uploaded_at ASC
+            UNION ALL
+            SELECT lc.id, lc.letter_token, lc.tipo, lc.filename, lc.content_type,
+                   lc.uploaded_at, lc.amount, lc.validation_status,
+                   lc.vendedor_ok_by, lc.vendedor_ok_at,
+                   lc.superadmin_ok_by, lc.superadmin_ok_at,
+                   lc.rejection_reason, lc.rejected_by, lc.rejected_at,
+                   pv2.name AS vok_name,
+                   ps2.name AS sadm_name,
+                   pr2.name AS rej_name
+            FROM letter_comprobantes lc
+            LEFT JOIN profiles pv2 ON pv2.id = lc.vendedor_ok_by
+            LEFT JOIN profiles ps2 ON ps2.id = lc.superadmin_ok_by
+            LEFT JOIN profiles pr2 ON pr2.id = lc.rejected_by
+            WHERE lc.letter_token = ?
+              AND NOT EXISTS (SELECT 1 FROM approval_letters al2 WHERE CONVERT(al2.token USING latin1) = lc.letter_token)
+            ORDER BY uploaded_at ASC
         ");
-        $stmt->execute([$qid]);
+        $stmt->execute([$qid, $qid]);
         ok($stmt->fetchAll());
     } catch (Exception $e) {
         // Fallback: validation columns may not exist yet; return rows with pending defaults
@@ -2997,14 +3014,69 @@ if ($action === 'quotation_comprobantes_list') {
                 FROM letter_comprobantes lc
                 JOIN approval_letters al ON CONVERT(al.token USING latin1) = lc.letter_token
                 WHERE CONVERT(al.quotation_id USING latin1) = ?
-                ORDER BY lc.uploaded_at ASC
+                UNION ALL
+                SELECT lc.id, lc.letter_token, lc.tipo, lc.filename, lc.content_type,
+                       lc.uploaded_at, lc.amount,
+                       COALESCE(lc.validation_status,'pending') AS validation_status,
+                       NULL AS vendedor_ok_by, NULL AS vendedor_ok_at,
+                       NULL AS superadmin_ok_by, NULL AS superadmin_ok_at,
+                       NULL AS rejection_reason, NULL AS rejected_by, NULL AS rejected_at,
+                       NULL AS vok_name, NULL AS sadm_name, NULL AS rej_name
+                FROM letter_comprobantes lc
+                WHERE lc.letter_token = ?
+                  AND NOT EXISTS (SELECT 1 FROM approval_letters al2 WHERE CONVERT(al2.token USING latin1) = lc.letter_token)
+                ORDER BY uploaded_at ASC
             ");
-            $stmt2->execute([$qid]);
+            $stmt2->execute([$qid, $qid]);
             ok($stmt2->fetchAll());
         } catch (Exception $e2) {
             ok([]);
         }
     }
+}
+
+// Guarda comprobante subido desde el flujo manual "ganar cotización" (sin carta de aprobación)
+// Usa quotation_id como letter_token para distinguirlos; se marcan aprobados automáticamente
+if ($action === 'billing_won_save_comprobante') {
+    requireAuth();
+    $b        = body();
+    $qid      = $b['quotation_id'] ?? '';
+    $tipo     = $b['tipo'] ?? 'total';
+    $filename = $b['filename']     ?? 'comprobante';
+    $ctype    = $b['content_type'] ?? 'application/octet-stream';
+    $b64      = $b['file_data']    ?? '';
+    if (!$qid) err('quotation_id requerido');
+    if (!$b64) err('file_data requerido');
+
+    // Crear tabla si no existe
+    try { db()->exec("CREATE TABLE IF NOT EXISTS letter_comprobantes (
+        id           VARCHAR(36)   NOT NULL PRIMARY KEY,
+        letter_token VARCHAR(100)  NOT NULL,
+        tipo         VARCHAR(20)   NOT NULL DEFAULT 'abono1',
+        filename     VARCHAR(255)  NOT NULL,
+        file_data    MEDIUMBLOB    NOT NULL,
+        content_type VARCHAR(100)  NOT NULL DEFAULT 'application/octet-stream',
+        uploaded_at  DATETIME      NOT NULL DEFAULT NOW(),
+        INDEX idx_lc_token (letter_token)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN amount BIGINT NULL DEFAULT NULL"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN validation_status ENUM('pending','vendedor_ok','approved','rejected') NOT NULL DEFAULT 'pending'"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN vendedor_ok_by VARCHAR(36) NULL"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN vendedor_ok_at DATETIME NULL"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN superadmin_ok_by VARCHAR(36) NULL"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN superadmin_ok_at DATETIME NULL"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN rejection_reason TEXT NULL"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN rejected_by VARCHAR(36) NULL"); } catch (Exception $e) {}
+    try { db()->exec("ALTER TABLE letter_comprobantes ADD COLUMN rejected_at DATETIME NULL"); } catch (Exception $e) {}
+
+    $data = base64_decode($b64);
+    if ($data === false) err('Base64 inválido');
+
+    $user = requireAuth();
+    // Se guardan como aprobados automáticamente (el ejecutivo confirmó el pago al ganar)
+    db()->prepare('INSERT INTO letter_comprobantes (id,letter_token,tipo,filename,file_data,content_type,validation_status,vendedor_ok_by,vendedor_ok_at,superadmin_ok_by,superadmin_ok_at) VALUES (?,?,?,?,?,?,?,?,NOW(),?,NOW())')
+        ->execute([uuid(), $qid, $tipo, $filename, $data, $ctype, 'approved', $user['id'] ?? null, $user['id'] ?? null]);
+    ok(['saved' => true]);
 }
 
 if ($action === 'comprobante_upload_crm') {

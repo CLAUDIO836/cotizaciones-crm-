@@ -128,6 +128,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // Mark as won
     await crmPost('quotations_set_status', { id, status: 'won' }, {}, token)
 
+    // Guardar comprobantes en la BD para que aparezcan en el tab Comprobantes
+    for (const att of attachments) {
+      try {
+        await crmPost('billing_won_save_comprobante', {
+          quotation_id: id,
+          tipo:         'total',
+          filename:     att.filename,
+          content_type: att.contentType,
+          file_data:    att.data.toString('base64'),
+        }, {}, token)
+      } catch { /* no bloquear si falla el guardado */ }
+    }
+
     // Save billing info to DB
     await crmPost('quotation_save_billing', {
       quotation_id: id,
