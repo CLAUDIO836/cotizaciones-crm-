@@ -833,8 +833,8 @@ if ($action === 'quotations_summary') {
     if (!empty($_GET['month'])) { $where[] = '`month` = ?'; $params[] = (int)$_GET['month']; }
     if (!empty($_GET['start'])) { $where[] = 'issue_date >= ?'; $params[] = $_GET['start']; }
     if (!empty($_GET['client_id'])) { $where[] = 'client_id = ?'; $params[] = $_GET['client_id']; }
-    if (!empty($_GET['fecha_desde'])) { $where[] = 'fecha_salida >= ?'; $params[] = $_GET['fecha_desde']; }
-    if (!empty($_GET['fecha_hasta'])) { $where[] = 'fecha_salida <= ?'; $params[] = $_GET['fecha_hasta']; }
+    if (!empty($_GET['fecha_desde'])) { $where[] = 'COALESCE(fecha_salida, issue_date) >= ?'; $params[] = $_GET['fecha_desde']; }
+    if (!empty($_GET['fecha_hasta'])) { $where[] = 'COALESCE(fecha_salida, issue_date) <= ?'; $params[] = $_GET['fecha_hasta']; }
     if (!empty($_GET['q'])) {
         $where[] = '(number LIKE ? OR client_name LIKE ? OR client_rut LIKE ?)';
         $like = '%' . $_GET['q'] . '%';
