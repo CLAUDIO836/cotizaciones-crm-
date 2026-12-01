@@ -134,10 +134,18 @@ export default function TimelineView({ quotations, isAdmin }: Props) {
         {months.map(({ month, year, label }) => {
           const all    = quotations.filter(q => Number(q.month) === month && Number(q.year) === year)
 
-          // Ordenar: ganadas → abiertas → perdidas
-          const won    = all.filter(q => q.status === 'won')
-          const open   = all.filter(q => q.status === 'open')
-          const lost   = all.filter(q => q.status === 'lost')
+          // Ordenar: ganadas → abiertas → perdidas, y dentro de cada grupo por fecha_salida asc
+          function byDate(a: Quotation, b: Quotation) {
+            const av = a.fecha_salida ?? a.issue_date
+            const bv = b.fecha_salida ?? b.issue_date
+            if (!av && !bv) return 0
+            if (!av) return 1
+            if (!bv) return -1
+            return av < bv ? -1 : av > bv ? 1 : 0
+          }
+          const won    = all.filter(q => q.status === 'won').sort(byDate)
+          const open   = all.filter(q => q.status === 'open').sort(byDate)
+          const lost   = all.filter(q => q.status === 'lost').sort(byDate)
           const cards  = [...won, ...open, ...lost]
 
           const totalMonto  = all.reduce((s, q) => s + Number(q.total ?? 0), 0)
