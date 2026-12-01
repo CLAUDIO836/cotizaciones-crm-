@@ -20,7 +20,15 @@ export function formatRUT(rut: string): string {
 
 export function formatDate(date: string | Date): string {
   if (!date) return '—'
-  const d = new Date(date)
+  // Si es string con formato YYYY-MM-DD, parseamos manualmente para evitar
+  // que JavaScript lo trate como UTC medianoche (que en Chile UTC-3 cambia el día)
+  let d: Date
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const [y, m, day] = date.split('-').map(Number)
+    d = new Date(y, m - 1, day, 12, 0, 0)
+  } else {
+    d = new Date(date)
+  }
   if (isNaN(d.getTime()) || d.getFullYear() < 1980) return '—'
   return new Intl.DateTimeFormat('es-CL', {
     day: '2-digit',
