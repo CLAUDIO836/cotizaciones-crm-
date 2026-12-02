@@ -15,6 +15,7 @@ interface Props {
   currentPipeline?: string
   currentVendedor?: string
   currentCompany?: string
+  currentStatus?: string
   currentQ?: string
   currentFechaDesde?: string
   currentFechaHasta?: string
@@ -22,8 +23,15 @@ interface Props {
   isAdmin: boolean
 }
 
+const STATUS_OPTIONS = [
+  { value: undefined,  label: 'Todos los estados', color: '#374151' },
+  { value: 'won',      label: 'Ganada',             color: '#1B8A4B' },
+  { value: 'open',     label: 'Abierta',            color: '#2563eb' },
+  { value: 'lost',     label: 'Perdida',            color: '#dc2626' },
+]
+
 export default function PipelineFilter({
-  pipelines, vendedores, companies, currentPipeline, currentVendedor, currentCompany, currentQ, currentFechaDesde, currentFechaHasta, currentParams, isAdmin
+  pipelines, vendedores, companies, currentPipeline, currentVendedor, currentCompany, currentStatus, currentQ, currentFechaDesde, currentFechaHasta, currentParams, isAdmin
 }: Props) {
   const router = useRouter()
   const [openPipeline, setOpenPipeline] = useState(false)
@@ -131,6 +139,26 @@ export default function PipelineFilter({
             <X className="w-3.5 h-3.5" />
           </button>
         )}
+      </div>
+
+      {/* Estado — botones inline */}
+      <div className="flex items-center gap-1">
+        {STATUS_OPTIONS.map(opt => {
+          const active = currentStatus === opt.value
+          return (
+            <button
+              key={opt.value ?? 'all'}
+              onClick={() => navigate('status', opt.value)}
+              className="px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors"
+              style={active
+                ? { borderColor: opt.color, color: opt.color, background: opt.color + '15' }
+                : { borderColor: '#e5e7eb', color: '#6b7280' }
+              }
+            >
+              {opt.label}
+            </button>
+          )
+        })}
       </div>
 
       {/* Empresa dropdown */}
@@ -262,7 +290,7 @@ export default function PipelineFilter({
       )}
 
       {/* Indicador de filtros activos */}
-      {(currentPipeline || currentVendedor || currentCompany || currentQ || currentFechaDesde || currentFechaHasta) && (
+      {(currentPipeline || currentVendedor || currentCompany || currentStatus || currentQ || currentFechaDesde || currentFechaHasta) && (
         <button
           onClick={() => {
             setSearchInput('')
@@ -270,6 +298,7 @@ export default function PipelineFilter({
             delete next.pipeline
             delete next.vendedor
             delete next.company
+            delete next.status
             delete next.q
             delete next.fecha_desde
             delete next.fecha_hasta

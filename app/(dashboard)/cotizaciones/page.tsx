@@ -136,6 +136,7 @@ export default async function CotizacionesPage({
         currentVendedor={params.vendedor}
         currentCompany={params.company}
         currentQ={params.q}
+        currentStatus={params.status}
         currentFechaDesde={params.fecha_desde}
         currentFechaHasta={params.fecha_hasta}
         currentParams={params}
