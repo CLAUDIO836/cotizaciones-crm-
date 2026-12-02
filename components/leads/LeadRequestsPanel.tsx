@@ -66,6 +66,7 @@ type Lead = {
   events?: LeadEvent[]
   quotation_number?: string | null
   quotation_id?: string | null
+  quotation_status?: string | null
   wa_conv_phone?: string | null
 }
 
@@ -278,8 +279,8 @@ function LeadCard({
     return () => { if (unreadPollRef.current) clearInterval(unreadPollRef.current) }
   }, [waOpen])
 
-  const [linkedQuotation, setLinkedQuotation] = useState<{ id: string; number: string } | null>(
-    lead.quotation_id && lead.quotation_number ? { id: lead.quotation_id, number: lead.quotation_number } : null
+  const [linkedQuotation, setLinkedQuotation] = useState<{ id: string; number: string; status?: string | null } | null>(
+    lead.quotation_id && lead.quotation_number ? { id: lead.quotation_id, number: lead.quotation_number, status: lead.quotation_status } : null
   )
   const [linkInput, setLinkInput] = useState('')
   const [linking, setLinking]    = useState(false)
@@ -348,7 +349,7 @@ function LeadCard({
       })
       const data = await res.json()
       if (!res.ok) { alert(data.error ?? 'Error al vincular'); return }
-      setLinkedQuotation({ id: data.quotation_id, number: data.quotation_number })
+      setLinkedQuotation({ id: data.quotation_id, number: data.quotation_number, status: data.quotation_status ?? null })
       setLinkInput('')
     } finally {
       setLinking(false)
@@ -380,12 +381,23 @@ function LeadCard({
               {statusStyle.label}
             </span>
             {linkedQuotation && (
-              <a href={`/cotizaciones/${linkedQuotation.id}/editar`} target="_blank"
-                className="text-xs px-2 py-0.5 rounded-full font-bold flex items-center gap-1 hover:opacity-80"
-                style={{ background: '#dcfce7', color: '#166534', border: '1px solid #86efac' }}
-                onClick={e => e.stopPropagation()}>
-                <FileText className="w-3 h-3" />#{linkedQuotation.number}
-              </a>
+              <>
+                <a href={`/cotizaciones/${linkedQuotation.id}/editar`} target="_blank"
+                  className="text-xs px-2 py-0.5 rounded-full font-bold flex items-center gap-1 hover:opacity-80"
+                  style={{ background: '#dcfce7', color: '#166534', border: '1px solid #86efac' }}
+                  onClick={e => e.stopPropagation()}>
+                  <FileText className="w-3 h-3" />#{linkedQuotation.number}
+                </a>
+                {linkedQuotation.status === 'won' && (
+                  <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ background: '#dcfce7', color: '#166534' }}>Ganada</span>
+                )}
+                {linkedQuotation.status === 'open' && (
+                  <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ background: '#dbeafe', color: '#1e40af' }}>Abierta</span>
+                )}
+                {linkedQuotation.status === 'lost' && (
+                  <span className="text-xs px-2 py-0.5 rounded-full font-semibold" style={{ background: '#f3f4f6', color: '#6b7280' }}>Perdida</span>
+                )}
+              </>
             )}
             {lead.tipo_servicio && (
               <span className="text-xs px-2 py-0.5 rounded-full font-medium"

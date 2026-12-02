@@ -3582,7 +3582,8 @@ if ($action === 'leads_list') {
                pu.name  AS updated_by_name,
                pu.email AS updated_by_email,
                q.number AS quotation_number,
-               q.id     AS quotation_id
+               q.id     AS quotation_id,
+               q.status AS quotation_status
         FROM lead_requests lr
         LEFT JOIN profiles pa ON pa.id = lr.assigned_user_id
         LEFT JOIN profiles pu ON pu.id = lr.updated_by_id
@@ -9599,8 +9600,10 @@ if ($action === 'lead_activity_create') {
 
 // ── Lookup usuarios por IDs (endpoint temporal con secret interno) ─────────────
 if ($action === 'users_by_ids') {
-    $secret_sent = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
+    $secret_sent  = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
+    $jwt_sent     = $_SERVER['HTTP_X_JWT_SECRET'] ?? '';
     $valid = hash_equals(JWT_SECRET, $secret_sent)
+          || (strlen($jwt_sent) > 0 && hash_equals(JWT_SECRET, $jwt_sent))
           || (($env = getenv('INTERNAL_PDF_SECRET')) && hash_equals($env, $secret_sent));
     if (!$valid) { http_response_code(403); echo '{}'; exit; }
     $ids = explode(',', $_GET['ids'] ?? '');
@@ -9616,8 +9619,10 @@ if ($action === 'users_by_ids') {
 
 // ── Leads con estos teléfonos (endpoint temporal) ──────────────────────────────
 if ($action === 'leads_by_phones') {
-    $secret_sent = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
+    $secret_sent  = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
+    $jwt_sent     = $_SERVER['HTTP_X_JWT_SECRET'] ?? '';
     $valid = hash_equals(JWT_SECRET, $secret_sent)
+          || (strlen($jwt_sent) > 0 && hash_equals(JWT_SECRET, $jwt_sent))
           || (($env = getenv('INTERNAL_PDF_SECRET')) && hash_equals($env, $secret_sent));
     if (!$valid) { http_response_code(403); echo '{}'; exit; }
     $phones = explode(',', $_GET['phones'] ?? '');
@@ -9640,8 +9645,10 @@ if ($action === 'leads_by_phones') {
 
 // ── Calls hoy por usuario (endpoint temporal con secret interno) ───────────────
 if ($action === 'calls_today_by_user') {
-    $secret_sent = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
+    $secret_sent  = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
+    $jwt_sent     = $_SERVER['HTTP_X_JWT_SECRET'] ?? '';
     $valid = hash_equals(JWT_SECRET, $secret_sent)
+          || (strlen($jwt_sent) > 0 && hash_equals(JWT_SECRET, $jwt_sent))
           || (($env = getenv('INTERNAL_PDF_SECRET')) && hash_equals($env, $secret_sent));
     if (!$valid) { http_response_code(403); echo '{}'; exit; }
     $rows = db()->query("
