@@ -19,6 +19,13 @@ export default function OwnerEditor({ quotationId, currentUserId, currentUserNam
   const [profiles,  setProfiles]  = useState<Profile[]>([])
   const [selected,  setSelected]  = useState(currentUserId)
   const [saving,    setSaving]    = useState(false)
+  // Nombre mostrado en modo display — se actualiza optimistamente al guardar
+  const [displayName, setDisplayName] = useState(currentUserName)
+
+  // Sincronizar si el servidor entrega un nombre nuevo vía router.refresh()
+  useEffect(() => {
+    setDisplayName(currentUserName)
+  }, [currentUserName])
 
   useEffect(() => {
     if (!editing) return
@@ -40,6 +47,8 @@ export default function OwnerEditor({ quotationId, currentUserId, currentUserNam
       const d = await res.json()
       if (!res.ok) throw new Error(d.error ?? 'Error')
       toast.success(`Propietario cambiado a ${d.new ?? ''}`)
+      // Actualizar el nombre mostrado de inmediato sin esperar router.refresh()
+      if (d.new) setDisplayName(d.new)
       setEditing(false)
       router.refresh()
     } catch (e) {
@@ -76,7 +85,7 @@ export default function OwnerEditor({ quotationId, currentUserId, currentUserNam
 
   return (
     <div className="flex items-center gap-1 group">
-      <p className="text-sm text-gray-800">{currentUserName}</p>
+      <p className="text-sm text-gray-800">{displayName}</p>
       <button
         onClick={() => setEditing(true)}
         className="opacity-0 group-hover:opacity-100 transition-opacity text-gray-400 hover:text-gray-600 ml-1"

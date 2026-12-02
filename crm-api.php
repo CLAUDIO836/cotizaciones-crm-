@@ -808,9 +808,9 @@ if ($action === 'quotations_hash') {
     $user = requireAuth();
     $isAdmin = isAdmin($user);
     if ($isAdmin) {
-        $row = db()->query("SELECT MD5(GROUP_CONCAT(id,status,etapa,total ORDER BY id)) as hash FROM quotations WHERE is_deleted=0")->fetch();
+        $row = db()->query("SELECT MD5(GROUP_CONCAT(id,status,etapa,total,user_id ORDER BY id)) as hash FROM quotations WHERE is_deleted=0")->fetch();
     } else {
-        $stmt = db()->prepare("SELECT MD5(GROUP_CONCAT(id,status,etapa,total ORDER BY id)) as hash FROM quotations WHERE is_deleted=0 AND user_id=?");
+        $stmt = db()->prepare("SELECT MD5(GROUP_CONCAT(id,status,etapa,total,user_id ORDER BY id)) as hash FROM quotations WHERE is_deleted=0 AND user_id=?");
         $stmt->execute([$user['id']]);
         $row = $stmt->fetch();
     }
