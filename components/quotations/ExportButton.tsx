@@ -60,7 +60,7 @@ export default function ExportButton({ quotations, filterLabel }: Props) {
 
   const filename = `negocios${filterLabel ? `-${filterLabel.toLowerCase().replace(/\s+/g, '-')}` : ''}`
 
-  function exportCSV() {
+  function exportXLS() {
     setOpen(false)
     const headers = ['N° Negocio', 'Cliente', 'RUT', 'Fecha servicio', 'Fecha emisión', 'Estado', 'Etapa', 'Ejecutivo', 'Pipeline', 'Total CLP']
     const rows = quotations.map(q => [
@@ -75,15 +75,40 @@ export default function ExportButton({ quotations, filterLabel }: Props) {
       q.pipeline_name ?? '',
       q.total,
     ])
-    const csv = [headers, ...rows]
-      .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\r\n')
-    // BOM UTF-8 para que Excel abra con tildes correctas
-    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })
+
+    const escXml = (v: string | number) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+    const headerCells = headers.map(h => `<Cell ss:StyleID="hdr"><Data ss:Type="String">${escXml(h)}</Data></Cell>`).join('')
+    const dataRows = rows.map(row =>
+      '<Row>' + row.map((cell, i) => {
+        const isNum = i === 9  // columna Total
+        return `<Cell><Data ss:Type="${isNum ? 'Number' : 'String'}">${escXml(cell)}</Data></Cell>`
+      }).join('') + '</Row>'
+    ).join('\n')
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="hdr">
+   <Font ss:Bold="1" ss:Color="#FFFFFF"/>
+   <Interior ss:Color="#1B8A4B" ss:Pattern="Solid"/>
+  </Style>
+ </Styles>
+ <Worksheet ss:Name="Negocios">
+  <Table>
+   <Row>${headerCells}</Row>
+${dataRows}
+  </Table>
+ </Worksheet>
+</Workbook>`
+
+    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${filename}.csv`
+    a.download = `${filename}.xls`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -156,11 +181,11 @@ export default function ExportButton({ quotations, filterLabel }: Props) {
       {open && (
         <div className="absolute right-0 top-full mt-1 z-50 bg-white border border-gray-200 rounded-lg shadow-lg py-1 min-w-[160px]">
           <button
-            onClick={exportCSV}
+            onClick={exportXLS}
             className="w-full flex items-center gap-2.5 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
           >
             <FileSpreadsheet className="w-4 h-4 text-green-600 flex-shrink-0" />
-            Excel (.csv)
+            Excel (.xls)
           </button>
           <button
             onClick={exportPDF}
