@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { crmGet, crmPost, getToken } from '@/lib/api'
 
+const CRM_API = (process.env.CRM_API_URL ?? 'https://www.transccl.cl/crm-api.php').replace('://transccl.cl', '://www.transccl.cl')
+
 export async function GET(req: NextRequest) {
   const token = await getToken()
   if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -40,6 +42,14 @@ export async function POST(req: NextRequest) {
   if (body._action === 'create_contact') action = 'contacts_create'
   else if (body._action === 'update_contact') action = 'contacts_update'
   else if (body.id) action = 'clients_update'
-  const r = await crmPost(action, body, {}, token)
-  return NextResponse.json(r)
+  // Proxy directo para preservar status codes del PHP (409 RUT duplicado, 422 RUT inválido)
+  const params = new URLSearchParams({ action, token })
+  const phpRes = await fetch(`${CRM_API}?${params}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+  })
+  const json = await phpRes.json().catch(() => ({}))
+  return NextResponse.json(json, { status: phpRes.status })
 }

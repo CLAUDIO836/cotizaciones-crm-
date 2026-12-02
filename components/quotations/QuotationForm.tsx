@@ -520,7 +520,14 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
         }),
       })
       const json = await res.json()
-      if (!res.ok) { toast.error(json.error ?? 'Error al crear cliente'); return null }
+      if (!res.ok) {
+        if (res.status === 409 && json.existing_client) {
+          toast.error(`Este RUT ya está registrado para "${json.existing_client.name}". Búscalo por RUT en el campo de arriba.`)
+        } else {
+          toast.error(json.message ?? json.error ?? 'Error al crear cliente')
+        }
+        return null
+      }
       return json.data?.id ?? null
     } else {
       // Empresa o Colegio (mismo formulario)
@@ -542,7 +549,14 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
         }),
       })
       const json = await res.json()
-      if (!res.ok) { toast.error(json.error ?? 'Error al crear cliente'); return null }
+      if (!res.ok) {
+        if (res.status === 409 && json.existing_client) {
+          toast.error(`Este RUT ya está registrado para "${json.existing_client.name}". Búscalo por RUT en el campo de arriba.`)
+        } else {
+          toast.error(json.message ?? json.error ?? 'Error al crear cliente')
+        }
+        return null
+      }
       return json.data?.id ?? null
     }
   }
