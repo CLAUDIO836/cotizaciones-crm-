@@ -8,6 +8,7 @@ import {
   CheckSquare, Square, X, FileText,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import BotonLlamada from '@/components/prospectos/BotonLlamada'
 
 type LeadEvent = {
   id: string
@@ -403,10 +404,14 @@ function LeadCard({
             </a>
           )}
           {lead.contacto_telefono && (
-            <a href={`tel:${lead.contacto_telefono}`}
-              className="flex items-center gap-1 text-green-700 hover:underline">
-              <Phone className="w-3.5 h-3.5 flex-shrink-0" />{lead.contacto_telefono}
-            </a>
+            <span className="flex items-center gap-1.5">
+              <BotonLlamada
+                phoneNumber={lead.contacto_telefono}
+                contactName={lead.contacto_nombre ?? lead.contacto_telefono}
+                leadId={lead.id}
+              />
+              <span className="text-sm text-green-700">{lead.contacto_telefono}</span>
+            </span>
           )}
         </div>
 

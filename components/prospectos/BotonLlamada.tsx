@@ -8,6 +8,7 @@ interface Props {
   contactName: string
   prospectId?: string
   contactId?: string
+  leadId?: string
   onCallLogged?: (callSid: string, duration: number) => void
 }
 
@@ -19,7 +20,7 @@ function normalizePhone(raw: string): string {
   return raw
 }
 
-export default function BotonLlamada({ phoneNumber, contactName, prospectId, contactId, onCallLogged }: Props) {
+export default function BotonLlamada({ phoneNumber, contactName, prospectId, contactId, leadId, onCallLogged }: Props) {
   const phone = normalizePhone(phoneNumber)
   const [state, setState]     = useState<CallState>('idle')
   const [duration, setDuration] = useState(0)
@@ -66,7 +67,6 @@ export default function BotonLlamada({ phoneNumber, contactName, prospectId, con
         setCallSid(sid)
         setState('in-call')
         timerRef.current = setInterval(() => setDuration(d => d + 1), 1000)
-        // Registrar llamada para routing de llamadas entrantes
         if (sid && prospectId) {
           fetch('/api/prospectos/activity', {
             method: 'POST',
@@ -77,6 +77,13 @@ export default function BotonLlamada({ phoneNumber, contactName, prospectId, con
               type: 'call',
               call_sid: sid,
             }),
+          }).catch(() => {})
+        }
+        if (sid && leadId) {
+          fetch('/api/leads/activity', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lead_id: leadId, type: 'call', call_sid: sid }),
           }).catch(() => {})
         }
       })

@@ -9520,5 +9520,29 @@ if ($action === 'lead_link_quotation') {
     ok(['quotation_id' => $quotation['id'], 'quotation_number' => $quotation['number']]);
 }
 
+if ($action === 'lead_activity_create') {
+    $me = requireAuth();
+    $b  = body();
+    $lead_id  = $b['lead_id'] ?? null;
+    $type     = $b['type'] ?? 'call';
+    if (!$lead_id) err('lead_id requerido');
+    try {
+        db()->exec("CREATE TABLE IF NOT EXISTS lead_activities (
+            id          CHAR(36)     NOT NULL PRIMARY KEY DEFAULT (UUID()),
+            lead_id     CHAR(36)     NOT NULL,
+            user_id     CHAR(36)     NULL,
+            type        VARCHAR(50)  NOT NULL DEFAULT 'call',
+            call_sid    VARCHAR(100) NULL,
+            notes       TEXT         NULL,
+            created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_lead (lead_id),
+            INDEX idx_call (call_sid)
+        )");
+    } catch (PDOException $e) {}
+    db()->prepare("INSERT INTO lead_activities (id, lead_id, user_id, type, call_sid, notes) VALUES (UUID(), ?, ?, ?, ?, ?)")
+        ->execute([$lead_id, $me['id'], $type, $b['call_sid'] ?? null, $b['notes'] ?? null]);
+    ok(['ok' => true]);
+}
+
 // ── Not found ─────────────────────────────────────────────────────────────────
 err("Acción '$action' no encontrada", 404);
