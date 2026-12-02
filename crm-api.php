@@ -5858,10 +5858,11 @@ if ($action === 'wa_send_template') {
     $nombre = preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $nombre);
     $nombre = trim($nombre) ?: 'Cliente';
 
-    $token       = getenv('META_WA_TOKEN') ?: (defined('META_WA_TOKEN') ? META_WA_TOKEN : '');
-    $phoneNumId  = '1354527324415134';
+    $token      = getenv('META_WA_TOKEN') ?: (defined('META_WA_TOKEN') ? META_WA_TOKEN : '');
+    $phoneNumId = getenv('WHATSAPP_PHONE_NUMBER_ID') ?: (defined('META_WA_PHONE_NUMBER_ID') ? META_WA_PHONE_NUMBER_ID : '1354527324415134');
 
-    if (!$token) err('META_WA_TOKEN no configurado');
+    if (!$token)      err('META_WA_TOKEN no configurado');
+    if (!$phoneNumId) err('WHATSAPP_PHONE_NUMBER_ID no configurado');
 
     $payload = json_encode([
         'messaging_product' => 'whatsapp',
