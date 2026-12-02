@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { Phone, MapPin, Users, Calendar, Clock, MessageCircle, Timer, UserCheck, ArrowRightCircle, X, PhoneCall, Mic, Trash2 } from 'lucide-react'
+import { Phone, MapPin, Users, Calendar, Clock, MessageCircle, Timer, UserCheck, ArrowRightCircle, X, PhoneCall, Mic, Trash2, CheckSquare, Square } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import BotonLlamada from '@/components/prospectos/BotonLlamada'
 import PanelChatWA from '@/components/leads/PanelChatWA'
@@ -305,12 +305,14 @@ async function assignConv(convId: string, assignedTo: string | null): Promise<{ 
   } catch { return { ok: false, error: 'Error de red' } }
 }
 
-function WaConvCard({ conv, sellers, onPromoted, onAssigned, onDeleted }: {
+function WaConvCard({ conv, sellers, onPromoted, onAssigned, onDeleted, isSelected, onToggleSelect }: {
   conv: WaSolicitud
   sellers: UserSession[]
   onPromoted: (id: string) => void
   onAssigned: (id: string, userId: string | null, userName: string | null) => void
   onDeleted: (id: string) => void
+  isSelected: boolean
+  onToggleSelect: (id: string) => void
 }) {
   const [expanded, setExpanded] = useState(false)
   const [promoting, setPromoting] = useState(false)
@@ -389,13 +391,22 @@ function WaConvCard({ conv, sellers, onPromoted, onAssigned, onDeleted }: {
   }
 
   return (
-    <div className="bg-white rounded-xl border overflow-hidden">
+    <div className={`bg-white rounded-xl border overflow-hidden transition-all ${isSelected ? 'ring-2 ring-red-400' : ''}`}>
       <div className="h-1" style={{ background: '#25D366' }} />
       <div className="p-4 space-y-3">
 
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={e => { e.stopPropagation(); onToggleSelect(conv.id) }}
+              className="flex-shrink-0 text-gray-300 hover:text-red-400 transition-colors mr-0.5"
+              aria-label={isSelected ? 'Deseleccionar' : 'Seleccionar'}
+            >
+              {isSelected
+                ? <CheckSquare className="w-4 h-4 text-red-400" />
+                : <Square className="w-4 h-4" />}
+            </button>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full text-white flex items-center gap-1"
               style={{ background: '#25D366' }}>
               <MessageCircle className="w-2.5 h-2.5" />WhatsApp
@@ -602,13 +613,18 @@ function WaConvCard({ conv, sellers, onPromoted, onAssigned, onDeleted }: {
 
 type WaSubTab = 'espera' | 'pipeline' | 'todos'
 
+const MONTH_NAMES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic']
+
 export default function WaConversacionesSinFormulario({ convs, sellers }: { convs: WaSolicitud[]; sellers: UserSession[] }) {
   const [filterEjecutivo, setFilterEjecutivo] = useState('')
-  const [subTab, setSubTab] = useState<WaSubTab>('espera')
+  const [filterMonth, setFilterMonth]         = useState('')  // 'YYYY-MM' o ''
+  const [subTab, setSubTab]   = useState<WaSubTab>('espera')
   const [showTodos, setShowTodos] = useState(false)
-  const [promotedIds, setPromotedIds] = useState<Map<string, string>>(new Map())
+  const [promotedIds, setPromotedIds]   = useState<Map<string, string>>(new Map())
   const [assignOverrides, setAssignOverrides] = useState<Map<string, { userId: string | null; name: string | null }>>(new Map())
-  const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set())
+  const [deletedIds, setDeletedIds]     = useState<Set<string>>(new Set())
+  const [selectedIds, setSelectedIds]   = useState<Set<string>>(new Set())
+  const [bulkDeleting, setBulkDeleting] = useState(false)
 
   function handlePromoted(id: string) {
     setPromotedIds(prev => new Map([...prev, [id, 'promoted']]))
@@ -620,9 +636,43 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
 
   function handleDeleted(id: string) {
     setDeletedIds(prev => new Set([...prev, id]))
+    setSelectedIds(prev => { const s = new Set(prev); s.delete(id); return s })
   }
 
-  // Enriquecer convs con cambios locales (promoción + asignación + eliminación)
+  function toggleSelect(id: string) {
+    setSelectedIds(prev => {
+      const s = new Set(prev)
+      s.has(id) ? s.delete(id) : s.add(id)
+      return s
+    })
+  }
+
+  function toggleSelectAll(list: WaSolicitud[]) {
+    if (selectedIds.size === list.length && list.length > 0) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(list.map(c => c.id)))
+    }
+  }
+
+  async function handleBulkDelete() {
+    const count = selectedIds.size
+    if (!confirm(`¿Eliminar ${count} conversación${count !== 1 ? 'es' : ''}? Esta acción no se puede deshacer.`)) return
+    setBulkDeleting(true)
+    try {
+      await Promise.all(
+        Array.from(selectedIds).map(id =>
+          fetch(`/api/wa/conv/${encodeURIComponent(id)}`, { method: 'DELETE' })
+        )
+      )
+      setDeletedIds(prev => new Set([...prev, ...selectedIds]))
+      setSelectedIds(new Set())
+    } finally {
+      setBulkDeleting(false)
+    }
+  }
+
+  // Enriquecer convs con cambios locales
   const enriched = convs.filter(c => !deletedIds.has(c.id)).map(c => {
     const override = assignOverrides.get(c.id)
     return {
@@ -637,7 +687,16 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
 
   const baseList = subTab === 'espera' ? sinLead : subTab === 'pipeline' ? conLead : enriched
 
-  // Ejecutivos únicos en la lista actual
+  // Meses únicos con fecha de servicio (service_date) en la lista base
+  const monthsWithData = Array.from(
+    new Set(
+      baseList
+        .map(c => c.service_date ? c.service_date.slice(0, 7) : null)
+        .filter(Boolean) as string[]
+    )
+  ).sort()
+
+  // Ejecutivos únicos
   const ejecutivosConConvs = Array.from(
     new Map(
       baseList.filter(c => c.assigned_name).map(c => [c.assigned_name!, c.assigned_name!])
@@ -647,8 +706,10 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
 
   const filtered = baseList
     .filter(c => {
-      if (filterEjecutivo === 'sin_asignar') return !c.assigned_name
-      return filterEjecutivo === '' || c.assigned_name === filterEjecutivo
+      if (filterEjecutivo === 'sin_asignar') { if (c.assigned_name) return false }
+      else if (filterEjecutivo && c.assigned_name !== filterEjecutivo) return false
+      if (filterMonth && (!c.service_date || !c.service_date.startsWith(filterMonth))) return false
+      return true
     })
     .sort((a, b) => new Date(b.last_msg_at || b.created_at).getTime() - new Date(a.last_msg_at || a.created_at).getTime())
 
@@ -656,7 +717,7 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
     const active = subTab === value
     return (
       <button
-        onClick={() => { setSubTab(value); setFilterEjecutivo('') }}
+        onClick={() => { setSubTab(value); setFilterEjecutivo(''); setFilterMonth(''); setSelectedIds(new Set()) }}
         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all border"
         style={active
           ? { background: color, color: 'white', borderColor: color }
@@ -685,6 +746,41 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
           Ver todo {enriched.length}
         </button>
       </div>
+
+      {/* Filtro por mes/año de fecha de servicio */}
+      {monthsWithData.length > 0 && (
+        <div className="flex gap-2 flex-wrap items-center">
+          <span className="text-xs text-gray-400 font-medium flex items-center gap-1">
+            <Calendar className="w-3.5 h-3.5" />Fecha servicio:
+          </span>
+          <button
+            onClick={() => setFilterMonth('')}
+            className="text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors"
+            style={filterMonth === ''
+              ? { background: '#374151', color: 'white', borderColor: '#374151' }
+              : { background: '#f9fafb', color: '#6b7280', borderColor: '#e5e7eb' }}
+          >
+            Todas
+          </button>
+          {monthsWithData.map(ym => {
+            const [year, month] = ym.split('-')
+            const label = `${MONTH_NAMES[parseInt(month) - 1]} ${year}`
+            const count = baseList.filter(c => c.service_date?.startsWith(ym)).length
+            const isActive = filterMonth === ym
+            return (
+              <button key={ym}
+                onClick={() => setFilterMonth(isActive ? '' : ym)}
+                className="text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors"
+                style={isActive
+                  ? { background: '#7c3aed', color: 'white', borderColor: '#7c3aed' }
+                  : { background: '#faf5ff', color: '#7e22ce', borderColor: '#e9d5ff' }}
+              >
+                {label} <span className="opacity-80 ml-1">{count}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {/* Filtro por ejecutivo */}
       {ejecutivosConConvs.length > 1 && (
@@ -731,6 +827,28 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
         </div>
       )}
 
+      {/* Barra selección + eliminar en lote */}
+      {selectedIds.size > 0 && (
+        <div className="flex items-center gap-3 px-4 py-3 rounded-xl border-2 sticky top-2 z-10"
+          style={{ background: '#fff1f2', borderColor: '#fca5a5' }}>
+          <span className="text-sm font-semibold" style={{ color: '#dc2626' }}>
+            {selectedIds.size} seleccionada{selectedIds.size !== 1 ? 's' : ''}
+          </span>
+          <button
+            onClick={handleBulkDelete}
+            disabled={bulkDeleting}
+            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-bold text-white transition-opacity disabled:opacity-50"
+            style={{ background: '#dc2626' }}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {bulkDeleting ? 'Eliminando…' : `Eliminar ${selectedIds.size}`}
+          </button>
+          <button onClick={() => setSelectedIds(new Set())} className="ml-auto" style={{ color: '#dc2626' }}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {filtered.length === 0 ? (
         <div className="text-center py-16 text-gray-400">
           <p className="text-lg font-medium">
@@ -740,9 +858,34 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
           </p>
         </div>
       ) : (
-        filtered.map(conv => (
-          <WaConvCard key={conv.id} conv={conv} sellers={sellers} onPromoted={handlePromoted} onAssigned={handleAssigned} onDeleted={handleDeleted} />
-        ))
+        <div className="space-y-3">
+          {/* Seleccionar todas */}
+          <div className="flex items-center gap-2 px-1">
+            <button
+              onClick={() => toggleSelectAll(filtered)}
+              className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-red-500 transition-colors"
+            >
+              {selectedIds.size === filtered.length && filtered.length > 0
+                ? <CheckSquare className="w-3.5 h-3.5 text-red-400" />
+                : <Square className="w-3.5 h-3.5" />}
+              {selectedIds.size === filtered.length && filtered.length > 0
+                ? 'Deseleccionar todas'
+                : `Seleccionar todas (${filtered.length})`}
+            </button>
+          </div>
+          {filtered.map(conv => (
+            <WaConvCard
+              key={conv.id}
+              conv={conv}
+              sellers={sellers}
+              onPromoted={handlePromoted}
+              onAssigned={handleAssigned}
+              onDeleted={handleDeleted}
+              isSelected={selectedIds.has(conv.id)}
+              onToggleSelect={toggleSelect}
+            />
+          ))}
+        </div>
       )}
     </div>
   )
