@@ -17,12 +17,17 @@ export async function POST(req: NextRequest) {
   if (to) {
     // Registrar quién llamó a este número para routing de llamadas entrantes
     if (userId) {
-      const secret = process.env.INTERNAL_PDF_SECRET
+      // Enviar ambos secretos en headers para que PHP acepte cualquiera de los dos
+      const secret = process.env.INTERNAL_PDF_SECRET || process.env.CRM_JWT_SECRET || ''
       const callSid = body.get('CallSid') as string | null
       if (secret) {
         fetch(`${CRM_API}?action=log_outbound_call`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-internal-secret': secret },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-internal-secret': secret,
+            'x-jwt-secret': process.env.CRM_JWT_SECRET || '',
+          },
           body: JSON.stringify({ user_id: userId, to_number: to, call_sid: callSid }),
         }).catch(() => {})
       }

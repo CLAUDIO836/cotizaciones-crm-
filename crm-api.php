@@ -4824,8 +4824,13 @@ if ($action === 'call_dashboard') {
 
 if ($action === 'log_outbound_call') {
     $secret = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
-    $expected = getenv('INTERNAL_PDF_SECRET') ?: JWT_SECRET;
-    if (!hash_equals($expected, $secret)) { http_response_code(403); echo '{}'; exit; }
+    $jwtSecret = $_SERVER['HTTP_X_JWT_SECRET'] ?? '';
+    $expected_pdf = getenv('INTERNAL_PDF_SECRET') ?: null;
+    // Acepta INTERNAL_PDF_SECRET configurado O JWT_SECRET (CRM_JWT_SECRET) como alternativa
+    $valid = ($expected_pdf && hash_equals($expected_pdf, $secret))
+          || hash_equals(JWT_SECRET, $secret)
+          || (strlen($jwtSecret) > 0 && hash_equals(JWT_SECRET, $jwtSecret));
+    if (!$valid) { http_response_code(403); echo '{}'; exit; }
     $b = body();
     $userId   = $b['user_id']   ?? null;
     $toNumber = $b['to_number'] ?? null;
