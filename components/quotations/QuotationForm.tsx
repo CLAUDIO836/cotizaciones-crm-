@@ -1140,7 +1140,14 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
               style={{ background: '#1B8A4B' }}
               onClick={async () => {
                 const id = await createNewClient()
-                if (id) { setClientId(id); setShowNewClient(false); toast.success(newClientTipo === 'empresa' ? 'Empresa creada' : 'Cliente creado') }
+                if (id) {
+                  const rut  = newClientTipo === 'natural' ? newClientRut         : newClientEmpresaRut
+                  const name = newClientTipo === 'natural' ? newClientName        : newClientEmpresaNombre
+                  setClientId(id)
+                  setClienteCotizador({ id, name, rut, contactId: null })
+                  setShowNewClient(false)
+                  toast.success(newClientTipo === 'empresa' ? 'Empresa creada' : 'Cliente creado')
+                }
               }}>
               {newClientTipo === 'empresa' ? '+ Crear empresa' : '+ Crear persona natural'}
             </button>
