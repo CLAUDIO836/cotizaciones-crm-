@@ -135,8 +135,16 @@ export default function PanelChatWA({ phone, contactName, convId: initialConvId,
         return
       }
       setText('')
-      const c = await fetchConv()
-      if (c?.id) await fetchMsgs(c.id)
+      // Si ya conocemos el conv id, refrescar directamente sin re-buscar por teléfono.
+      // fetchConv() normalizaría el teléfono y podría no encontrar la conv si el DB
+      // la tiene con distinto formato (ej. sin prefijo 56), dejando el chat roto.
+      const knownId = conv && conv !== 'not_found' ? (conv as Conv).id : null
+      if (knownId) {
+        await fetchMsgs(knownId)
+      } else {
+        const c = await fetchConv()
+        if (c?.id) await fetchMsgs(c.id)
+      }
     } catch (e) {
       setError(`Sin conexión: ${e instanceof Error ? e.message : 'intenta de nuevo'}`)
     } finally {

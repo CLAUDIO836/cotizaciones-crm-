@@ -5504,9 +5504,14 @@ if ($action === 'wa_cloud_send') {
     if ($status >= 400) err($respData['error']['message'] ?? "Meta API error $status", $status);
 
     // Guardar mensaje saliente en DB y pausar bot (ejecutiva toma el control)
-    $wamid = $respData['messages'][0]['id'] ?? null;
-    $convStmt = db()->prepare("SELECT id FROM wa_cloud_conversations WHERE phone = ?");
-    $convStmt->execute([$phone]);
+    $wamid    = $respData['messages'][0]['id'] ?? null;
+    $pDigits  = preg_replace('/\D/', '', $phone);
+    $pWith56  = str_starts_with($pDigits, '56') ? $pDigits : '56' . $pDigits;
+    $pWithout = str_starts_with($pDigits, '56') ? substr($pDigits, 2) : $pDigits;
+    $pVars    = array_unique([$pDigits, $pWith56, $pWithout]);
+    $pPh      = implode(',', array_fill(0, count($pVars), '?'));
+    $convStmt = db()->prepare("SELECT id FROM wa_cloud_conversations WHERE phone IN ($pPh)");
+    $convStmt->execute($pVars);
     $conv = $convStmt->fetch();
     if ($conv && $wamid) {
         $msgId = uuid();
@@ -9555,9 +9560,10 @@ if ($action === 'wa_conv_by_phone') {
     requireAuth();
     $phone = $_GET['phone'] ?? null;
     if (!$phone) err('phone requerido');
-    $digits = preg_replace('/\D/', '', $phone);
-    $variants = [$digits];
-    if (!str_starts_with($digits, '56')) $variants[] = '56' . $digits;
+    $digits   = preg_replace('/\D/', '', $phone);
+    $with56   = str_starts_with($digits, '56') ? $digits : '56' . $digits;
+    $without56 = str_starts_with($digits, '56') ? substr($digits, 2) : $digits;
+    $variants = array_unique([$digits, $with56, $without56]);
     $ph = implode(',', array_fill(0, count($variants), '?'));
     $stmt = db()->prepare("SELECT id, contact_name, bot_active, stage FROM wa_cloud_conversations WHERE phone IN ($ph) ORDER BY created_at DESC LIMIT 1");
     $stmt->execute($variants);
@@ -9589,6 +9595,65 @@ if ($action === 'lead_activity_create') {
     db()->prepare("INSERT INTO lead_activities (id, lead_id, user_id, type, call_sid, notes) VALUES (UUID(), ?, ?, ?, ?, ?)")
         ->execute([$lead_id, $me['id'], $type, $b['call_sid'] ?? null, $b['notes'] ?? null]);
     ok(['ok' => true]);
+}
+
+// ── Lookup usuarios por IDs (endpoint temporal con secret interno) ─────────────
+if ($action === 'users_by_ids') {
+    $secret_sent = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
+    $valid = hash_equals(JWT_SECRET, $secret_sent)
+          || (($env = getenv('INTERNAL_PDF_SECRET')) && hash_equals($env, $secret_sent));
+    if (!$valid) { http_response_code(403); echo '{}'; exit; }
+    $ids = explode(',', $_GET['ids'] ?? '');
+    $ids = array_filter(array_map('trim', $ids));
+    if (empty($ids)) { echo json_encode(['data'=>[]]); exit; }
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $rows = db()->prepare("SELECT id, name, email FROM profiles WHERE id IN ($ph)")->execute($ids) ? : [];
+    $stmt = db()->prepare("SELECT id, name, email FROM profiles WHERE id IN ($ph)");
+    $stmt->execute($ids);
+    echo json_encode(['data' => $stmt->fetchAll()]);
+    exit;
+}
+
+// ── Leads con estos teléfonos (endpoint temporal) ──────────────────────────────
+if ($action === 'leads_by_phones') {
+    $secret_sent = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
+    $valid = hash_equals(JWT_SECRET, $secret_sent)
+          || (($env = getenv('INTERNAL_PDF_SECRET')) && hash_equals($env, $secret_sent));
+    if (!$valid) { http_response_code(403); echo '{}'; exit; }
+    $phones = explode(',', $_GET['phones'] ?? '');
+    $phones = array_filter(array_map('trim', $phones));
+    if (empty($phones)) { echo json_encode(['data'=>[]]); exit; }
+    // Normalizar a 9 dígitos finales
+    $normalized = array_map(fn($p) => substr(preg_replace('/[^0-9]/','',$p), -9), $phones);
+    $ph = implode(',', array_fill(0, count($normalized), '?'));
+    $stmt = db()->prepare("
+        SELECT id, contacto_nombre, empresa_nombre, contacto_telefono, status, assigned_user_id,
+               (SELECT name FROM profiles WHERE id = lr.assigned_user_id LIMIT 1) AS ejecutiva
+        FROM lead_requests lr
+        WHERE RIGHT(REGEXP_REPLACE(contacto_telefono,'[^0-9]',''),9) IN ($ph)
+        ORDER BY created_at DESC
+    ");
+    $stmt->execute($normalized);
+    echo json_encode(['data' => $stmt->fetchAll()]);
+    exit;
+}
+
+// ── Calls hoy por usuario (endpoint temporal con secret interno) ───────────────
+if ($action === 'calls_today_by_user') {
+    $secret_sent = $_SERVER['HTTP_X_INTERNAL_SECRET'] ?? '';
+    $valid = hash_equals(JWT_SECRET, $secret_sent)
+          || (($env = getenv('INTERNAL_PDF_SECRET')) && hash_equals($env, $secret_sent));
+    if (!$valid) { http_response_code(403); echo '{}'; exit; }
+    $rows = db()->query("
+        SELECT p.id, p.name, o.to_number, o.called_at, o.duration_sec, o.direction
+        FROM outbound_calls o
+        JOIN profiles p ON p.id = o.user_id
+        WHERE DATE(CONVERT_TZ(o.called_at,'+00:00','-03:00')) = CURDATE() - INTERVAL 0 DAY
+           OR DATE(o.called_at) = CURDATE()
+        ORDER BY p.name, o.called_at DESC
+    ")->fetchAll();
+    echo json_encode(['data' => $rows]);
+    exit;
 }
 
 // ── Not found ─────────────────────────────────────────────────────────────────
