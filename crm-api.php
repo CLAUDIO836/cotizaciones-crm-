@@ -5547,6 +5547,7 @@ if ($action === 'wa_cloud_list') {
     try { db()->exec("ALTER TABLE wa_cloud_conversations ADD COLUMN service_type VARCHAR(100) NULL");                                     } catch (PDOException $e) {}
     try { db()->exec("ALTER TABLE wa_cloud_conversations ADD COLUMN service_vehicle VARCHAR(50) NULL AFTER service_type");                } catch (PDOException $e) {}
     try { db()->exec("ALTER TABLE wa_cloud_conversations ADD COLUMN wa_draft_quote_id VARCHAR(36) NULL");                                 } catch (PDOException $e) {}
+    try { db()->exec("CREATE INDEX idx_wamsg_conv_time ON wa_cloud_messages (conversation_id, created_at DESC)");                         } catch (PDOException $e) {}
 
     // Backfill last_customer_msg_at para conversaciones que aún no lo tienen
     try {
@@ -5614,9 +5615,14 @@ if ($action === 'wa_cloud_list') {
         LIMIT 500
     ";
 
-    $stmt = db()->prepare($sql);
-    $stmt->execute($params);
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $rows = [];
+    try {
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (PDOException $e) {
+        err('wa_cloud_list query error: ' . $e->getMessage(), 500);
+    }
     foreach ($rows as &$r) {
         $r['bot_active']           = (bool)(int)$r['bot_active'];
         $r['stage']                = $r['stage']  ?? 'nuevo';
