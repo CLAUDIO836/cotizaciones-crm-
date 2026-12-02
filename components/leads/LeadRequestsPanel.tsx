@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import {
   Phone, Mail, MapPin, Users, Calendar, ChevronDown, ChevronUp,
   ExternalLink, Bot, Clock, AlertTriangle, Globe, Truck, UserCheck,
-  CheckSquare, Square, X, FileText,
+  CheckSquare, Square, X, FileText, Trash2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import BotonLlamada from '@/components/prospectos/BotonLlamada'
@@ -250,6 +250,7 @@ function LeadCard({
   const [saving, setSaving]     = useState(false)
   const [startingAgent, setStartingAgent] = useState(false)
   const [deletingLead, setDeletingLead] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [waOpen, setWaOpen]     = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const lastOpenedAt = useRef<string | null>(null)
@@ -335,6 +336,17 @@ function LeadCard({
       router.refresh()
     } finally {
       setDeletingLead(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!confirm('¿Eliminar esta consulta? Esta acción no se puede deshacer.')) return
+    setDeleting(true)
+    try {
+      await fetch(`/api/lead-requests/${lead.id}`, { method: 'DELETE' })
+      router.refresh()
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -692,6 +704,11 @@ function LeadCard({
                 {deletingLead ? 'Eliminando…' : 'Devolver a WA'}
               </Button>
             )}
+            <Button size="sm" variant="outline" onClick={handleDelete} disabled={deleting}
+              style={{ borderColor: '#fca5a5', color: '#dc2626' }}>
+              <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+              {deleting ? 'Eliminando…' : 'Eliminar'}
+            </Button>
           </div>
           {status === 'convertido' && !linkedQuotation && (
             <div className="rounded-lg border p-3 space-y-2" style={{ background: '#f0fdf4', borderColor: '#86efac' }}>

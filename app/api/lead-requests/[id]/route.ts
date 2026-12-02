@@ -17,3 +17,14 @@ export async function PATCH(
   }, {}, token)
   return NextResponse.json({ ok: true })
 }
+
+export async function DELETE(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params
+  const token = await getToken()
+  if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  await crmPost('leads_delete', { lead_id: id }, {}, token)
+  return NextResponse.json({ ok: true })
+}

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { Phone, MapPin, Users, Calendar, Clock, MessageCircle, Timer, UserCheck, ArrowRightCircle, X, PhoneCall, Mic } from 'lucide-react'
+import { Phone, MapPin, Users, Calendar, Clock, MessageCircle, Timer, UserCheck, ArrowRightCircle, X, PhoneCall, Mic, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import BotonLlamada from '@/components/prospectos/BotonLlamada'
 import PanelChatWA from '@/components/leads/PanelChatWA'
@@ -305,17 +305,19 @@ async function assignConv(convId: string, assignedTo: string | null): Promise<{ 
   } catch { return { ok: false, error: 'Error de red' } }
 }
 
-function WaConvCard({ conv, sellers, onPromoted, onAssigned }: {
+function WaConvCard({ conv, sellers, onPromoted, onAssigned, onDeleted }: {
   conv: WaSolicitud
   sellers: UserSession[]
   onPromoted: (id: string) => void
   onAssigned: (id: string, userId: string | null, userName: string | null) => void
+  onDeleted: (id: string) => void
 }) {
   const [expanded, setExpanded] = useState(false)
   const [promoting, setPromoting] = useState(false)
   const [promoteError, setPromoteError] = useState('')
   const [assigning, setAssigning] = useState(false)
   const [assignError, setAssignError] = useState('')
+  const [deleting, setDeleting] = useState(false)
   const [waOpen, setWaOpen] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const lastOpenedAt = useRef<string | null>(null)
@@ -358,6 +360,17 @@ function WaConvCard({ conv, sellers, onPromoted, onAssigned }: {
     } else {
       setPromoteError(res.error || 'Error desconocido')
       setPromoting(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!confirm('¿Eliminar esta conversación WA? Esta acción no se puede deshacer.')) return
+    setDeleting(true)
+    try {
+      await fetch(`/api/wa/conv/${encodeURIComponent(conv.id)}`, { method: 'DELETE' })
+      onDeleted(conv.id)
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -562,6 +575,16 @@ function WaConvCard({ conv, sellers, onPromoted, onAssigned }: {
             <ArrowRightCircle className="w-3.5 h-3.5" />
             {promoting ? 'Moviendo…' : 'Mover al pipeline'}
           </button>
+          <button
+            onClick={handleDelete}
+            disabled={deleting}
+            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors disabled:opacity-50"
+            style={{ background: '#fff', color: '#dc2626', borderColor: '#fca5a5' }}
+            title="Eliminar esta conversación"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {deleting ? 'Eliminando…' : 'Eliminar'}
+          </button>
         </div>
 
         {promoteError && (
@@ -585,6 +608,7 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
   const [showTodos, setShowTodos] = useState(false)
   const [promotedIds, setPromotedIds] = useState<Map<string, string>>(new Map())
   const [assignOverrides, setAssignOverrides] = useState<Map<string, { userId: string | null; name: string | null }>>(new Map())
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set())
 
   function handlePromoted(id: string) {
     setPromotedIds(prev => new Map([...prev, [id, 'promoted']]))
@@ -594,8 +618,12 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
     setAssignOverrides(prev => new Map([...prev, [id, { userId, name: userName }]]))
   }
 
-  // Enriquecer convs con cambios locales (promoción + asignación)
-  const enriched = convs.map(c => {
+  function handleDeleted(id: string) {
+    setDeletedIds(prev => new Set([...prev, id]))
+  }
+
+  // Enriquecer convs con cambios locales (promoción + asignación + eliminación)
+  const enriched = convs.filter(c => !deletedIds.has(c.id)).map(c => {
     const override = assignOverrides.get(c.id)
     return {
       ...c,
@@ -713,7 +741,7 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
         </div>
       ) : (
         filtered.map(conv => (
-          <WaConvCard key={conv.id} conv={conv} sellers={sellers} onPromoted={handlePromoted} onAssigned={handleAssigned} />
+          <WaConvCard key={conv.id} conv={conv} sellers={sellers} onPromoted={handlePromoted} onAssigned={handleAssigned} onDeleted={handleDeleted} />
         ))
       )}
     </div>

@@ -5739,6 +5739,24 @@ if ($action === 'leads_delete') {
     ok(['deleted' => true]);
 }
 
+// ── Eliminar conversación WA ─────────────────────────────────────────────────
+if ($action === 'wa_conv_delete') {
+    $me = requireAuth();
+    if (!isAdmin($me)) err('Solo administradores pueden eliminar conversaciones');
+    $b  = body();
+    $id = $b['conv_id'] ?? null;
+    if (!$id) err('conv_id requerido');
+
+    $stmt = db()->prepare("SELECT id FROM wa_cloud_conversations WHERE id = ?");
+    $stmt->execute([$id]);
+    if (!$stmt->fetch()) err('Conversación no encontrada');
+
+    db()->prepare("DELETE FROM wa_cloud_messages WHERE conversation_id = ?")->execute([$id]);
+    db()->prepare("DELETE FROM wa_cloud_conversations WHERE id = ?")->execute([$id]);
+
+    ok(['deleted' => true]);
+}
+
 // ── Bandeja WhatsApp: marcar conversación como leída ────────────────────────
 if ($action === 'wa_cloud_read') {
     requireAuth();
