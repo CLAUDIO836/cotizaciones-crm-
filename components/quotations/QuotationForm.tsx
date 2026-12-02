@@ -501,7 +501,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
     setItems(prev => prev.map((item, i) => i === idx ? { ...item, [field]: value } : item))
   }
 
-  async function createNewClient(): Promise<string | null> {
+  async function createNewClient(): Promise<{ id: string; contactId: string | null } | null> {
     if (newClientTipo === 'natural') {
       const palabras = newClientName.trim().split(/\s+/)
       if (palabras.length < 2) { toast.error('Escribe nombre Y apellido (mínimo dos palabras)'); return null }
@@ -528,7 +528,26 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
         }
         return null
       }
-      return json.data?.id ?? null
+      const clientId = json.data?.id ?? null
+      if (!clientId) return null
+      // Para persona natural, la persona misma es el contacto — crearlo automáticamente
+      let contactId: string | null = null
+      try {
+        const resC = await fetch('/api/clients', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            _action: 'create_contact',
+            client_id: clientId,
+            name: newClientName.trim(),
+            email: newClientEmail.trim() || null,
+            phone_mobile: newClientCelular.trim() || null,
+          }),
+        })
+        const jsonC = await resC.json()
+        contactId = jsonC.data?.id ?? null
+      } catch { /* no bloquear si falla el contacto */ }
+      return { id: clientId, contactId }
     } else {
       // Empresa o Colegio (mismo formulario)
       if (!newClientEmpresaNombre.trim()) { toast.error('Escribe el nombre de la organización'); return null }
@@ -557,7 +576,7 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
         }
         return null
       }
-      return json.data?.id ?? null
+      return { id: json.data?.id ?? null, contactId: null }
     }
   }
 
@@ -1153,12 +1172,13 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
               className="px-4 py-2 rounded-lg text-sm font-semibold text-white"
               style={{ background: '#1B8A4B' }}
               onClick={async () => {
-                const id = await createNewClient()
-                if (id) {
+                const result = await createNewClient()
+                if (result) {
                   const rut  = newClientTipo === 'natural' ? newClientRut         : newClientEmpresaRut
                   const name = newClientTipo === 'natural' ? newClientName        : newClientEmpresaNombre
-                  setClientId(id)
-                  setClienteCotizador({ id, name, rut, contactId: null })
+                  setClientId(result.id)
+                  setContactId(result.contactId)
+                  setClienteCotizador({ id: result.id, name, rut, contactId: result.contactId })
                   setShowNewClient(false)
                   toast.success(newClientTipo === 'empresa' ? 'Empresa creada' : 'Cliente creado')
                 }
