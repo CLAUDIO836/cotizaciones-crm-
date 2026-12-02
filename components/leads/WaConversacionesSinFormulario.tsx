@@ -617,7 +617,9 @@ const MONTH_NAMES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct'
 
 export default function WaConversacionesSinFormulario({ convs, sellers }: { convs: WaSolicitud[]; sellers: UserSession[] }) {
   const [filterEjecutivo, setFilterEjecutivo] = useState('')
-  const [filterMonth, setFilterMonth]         = useState('')  // 'YYYY-MM' o ''
+  const [filterYear,  setFilterYear]  = useState('')
+  const [filterMonth, setFilterMonth] = useState('')
+  const [filterDay,   setFilterDay]   = useState('')
   const [subTab, setSubTab]   = useState<WaSubTab>('espera')
   const [showTodos, setShowTodos] = useState(false)
   const [promotedIds, setPromotedIds]   = useState<Map<string, string>>(new Map())
@@ -687,14 +689,20 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
 
   const baseList = subTab === 'espera' ? sinLead : subTab === 'pipeline' ? conLead : enriched
 
-  // Meses únicos con fecha de servicio (service_date) en la lista base
-  const monthsWithData = Array.from(
-    new Set(
-      baseList
-        .map(c => c.service_date ? c.service_date.slice(0, 7) : null)
-        .filter(Boolean) as string[]
-    )
-  ).sort()
+  // Opciones de fecha en cascada (solo service_date)
+  const datesInBase = baseList.map(c => c.service_date).filter(Boolean) as string[]
+  const availableYears  = Array.from(new Set(datesInBase.map(d => d.slice(0, 4)))).sort()
+  const availableMonths = Array.from(new Set(
+    datesInBase.filter(d => !filterYear  || d.startsWith(filterYear)).map(d => d.slice(5, 7))
+  )).sort()
+  const availableDays   = Array.from(new Set(
+    datesInBase
+      .filter(d => (!filterYear  || d.startsWith(filterYear))
+                && (!filterMonth || d.slice(5, 7) === filterMonth))
+      .map(d => d.slice(8, 10))
+  )).sort()
+
+  function clearDateFilters() { setFilterYear(''); setFilterMonth(''); setFilterDay('') }
 
   // Ejecutivos únicos
   const ejecutivosConConvs = Array.from(
@@ -708,7 +716,10 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
     .filter(c => {
       if (filterEjecutivo === 'sin_asignar') { if (c.assigned_name) return false }
       else if (filterEjecutivo && c.assigned_name !== filterEjecutivo) return false
-      if (filterMonth && (!c.service_date || !c.service_date.startsWith(filterMonth))) return false
+      const sd = c.service_date ?? ''
+      if (filterYear  && sd.slice(0, 4) !== filterYear)  return false
+      if (filterMonth && sd.slice(5, 7) !== filterMonth)  return false
+      if (filterDay   && sd.slice(8, 10) !== filterDay)   return false
       return true
     })
     .sort((a, b) => new Date(b.last_msg_at || b.created_at).getTime() - new Date(a.last_msg_at || a.created_at).getTime())
@@ -717,7 +728,7 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
     const active = subTab === value
     return (
       <button
-        onClick={() => { setSubTab(value); setFilterEjecutivo(''); setFilterMonth(''); setSelectedIds(new Set()) }}
+        onClick={() => { setSubTab(value); setFilterEjecutivo(''); clearDateFilters(); setSelectedIds(new Set()) }}
         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all border"
         style={active
           ? { background: color, color: 'white', borderColor: color }
@@ -747,38 +758,54 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
         </button>
       </div>
 
-      {/* Filtro por mes/año de fecha de servicio */}
-      {monthsWithData.length > 0 && (
+      {/* Filtro por fecha de servicio: año / mes / día */}
+      {availableYears.length > 0 && (
         <div className="flex gap-2 flex-wrap items-center">
-          <span className="text-xs text-gray-400 font-medium flex items-center gap-1">
+          <span className="text-xs text-gray-400 font-medium flex items-center gap-1 flex-shrink-0">
             <Calendar className="w-3.5 h-3.5" />Fecha servicio:
           </span>
-          <button
-            onClick={() => setFilterMonth('')}
-            className="text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors"
-            style={filterMonth === ''
-              ? { background: '#374151', color: 'white', borderColor: '#374151' }
-              : { background: '#f9fafb', color: '#6b7280', borderColor: '#e5e7eb' }}
+          {/* Año */}
+          <select
+            value={filterYear}
+            onChange={e => { setFilterYear(e.target.value); setFilterMonth(''); setFilterDay('') }}
+            className="text-xs border rounded-lg px-2.5 py-1.5 bg-white font-medium"
+            style={{ borderColor: filterYear ? '#7c3aed' : '#e5e7eb', color: filterYear ? '#7c3aed' : '#6b7280' }}
           >
-            Todas
-          </button>
-          {monthsWithData.map(ym => {
-            const [year, month] = ym.split('-')
-            const label = `${MONTH_NAMES[parseInt(month) - 1]} ${year}`
-            const count = baseList.filter(c => c.service_date?.startsWith(ym)).length
-            const isActive = filterMonth === ym
-            return (
-              <button key={ym}
-                onClick={() => setFilterMonth(isActive ? '' : ym)}
-                className="text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors"
-                style={isActive
-                  ? { background: '#7c3aed', color: 'white', borderColor: '#7c3aed' }
-                  : { background: '#faf5ff', color: '#7e22ce', borderColor: '#e9d5ff' }}
-              >
-                {label} <span className="opacity-80 ml-1">{count}</span>
-              </button>
-            )
-          })}
+            <option value="">Año</option>
+            {availableYears.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+          {/* Mes */}
+          <select
+            value={filterMonth}
+            onChange={e => { setFilterMonth(e.target.value); setFilterDay('') }}
+            className="text-xs border rounded-lg px-2.5 py-1.5 bg-white font-medium"
+            style={{ borderColor: filterMonth ? '#7c3aed' : '#e5e7eb', color: filterMonth ? '#7c3aed' : '#6b7280' }}
+          >
+            <option value="">Mes</option>
+            {availableMonths.map(m => (
+              <option key={m} value={m}>{MONTH_NAMES[parseInt(m) - 1]}</option>
+            ))}
+          </select>
+          {/* Día */}
+          <select
+            value={filterDay}
+            onChange={e => setFilterDay(e.target.value)}
+            className="text-xs border rounded-lg px-2.5 py-1.5 bg-white font-medium"
+            style={{ borderColor: filterDay ? '#7c3aed' : '#e5e7eb', color: filterDay ? '#7c3aed' : '#6b7280' }}
+          >
+            <option value="">Día</option>
+            {availableDays.map(d => <option key={d} value={d}>{parseInt(d)}</option>)}
+          </select>
+          {/* Limpiar si hay algo activo */}
+          {(filterYear || filterMonth || filterDay) && (
+            <button
+              onClick={clearDateFilters}
+              className="text-xs flex items-center gap-1 px-2 py-1.5 rounded-lg border transition-colors"
+              style={{ color: '#7c3aed', borderColor: '#e9d5ff', background: '#faf5ff' }}
+            >
+              <X className="w-3 h-3" />Limpiar
+            </button>
+          )}
         </div>
       )}
 
