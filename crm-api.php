@@ -5701,6 +5701,30 @@ if ($action === 'wa_promote_to_lead') {
     ok(['lead_id' => $lid]);
 }
 
+if ($action === 'leads_delete') {
+    $me = requireAuth();
+    if (!isAdmin($me)) err('Solo administradores pueden eliminar leads');
+    $b  = body();
+    $id = $b['lead_id'] ?? null;
+    if (!$id) err('lead_id requerido');
+
+    $stmt = db()->prepare("SELECT id, wa_conv_phone FROM lead_requests WHERE id = ?");
+    $stmt->execute([$id]);
+    $lead = $stmt->fetch();
+    if (!$lead) err('Lead no encontrado');
+
+    // Si vino de WA, restaurar el stage de la conversación para que vuelva a la cola
+    if (!empty($lead['wa_conv_phone'])) {
+        db()->prepare("UPDATE wa_cloud_conversations SET stage = 'inicial' WHERE phone = ? AND stage = 'cotizando'")
+            ->execute([$lead['wa_conv_phone']]);
+    }
+
+    db()->prepare("DELETE FROM lead_request_events WHERE lead_id = ?")->execute([$id]);
+    db()->prepare("DELETE FROM lead_requests WHERE id = ?")->execute([$id]);
+
+    ok(['deleted' => true]);
+}
+
 // ── Bandeja WhatsApp: marcar conversación como leída ────────────────────────
 if ($action === 'wa_cloud_read') {
     requireAuth();

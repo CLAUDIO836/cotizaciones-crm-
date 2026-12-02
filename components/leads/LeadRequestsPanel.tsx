@@ -66,6 +66,7 @@ type Lead = {
   events?: LeadEvent[]
   quotation_number?: string | null
   quotation_id?: string | null
+  wa_conv_phone?: string | null
 }
 
 type Seller = { id: string; name: string }
@@ -247,6 +248,7 @@ function LeadCard({
   const [notes, setNotes]       = useState(lead.crm_notes ?? '')
   const [saving, setSaving]     = useState(false)
   const [startingAgent, setStartingAgent] = useState(false)
+  const [deletingLead, setDeletingLead] = useState(false)
   const [waOpen, setWaOpen]     = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
   const lastOpenedAt = useRef<string | null>(null)
@@ -317,6 +319,22 @@ function LeadCard({
     })
     setSaving(false)
     router.refresh()
+  }
+
+  async function deleteLeadAndReturnToWa() {
+    if (!confirm('¿Eliminar este lead y devolver el contacto a la cola WA?')) return
+    setDeletingLead(true)
+    try {
+      await fetch('https://www.transccl.cl/crm-api.php?action=leads_delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ lead_id: lead.id }),
+      })
+      router.refresh()
+    } finally {
+      setDeletingLead(false)
+    }
   }
 
   async function linkQuotation() {
@@ -655,6 +673,13 @@ function LeadCard({
               <Bot className="w-3.5 h-3.5 mr-1.5" />
               {startingAgent ? 'Iniciando…' : 'Agente IA'}
             </Button>
+            {lead.wa_conv_phone && (
+              <Button size="sm" variant="outline" onClick={deleteLeadAndReturnToWa} disabled={deletingLead}
+                style={{ borderColor: '#fca5a5', color: '#dc2626' }}>
+                <X className="w-3.5 h-3.5 mr-1.5" />
+                {deletingLead ? 'Eliminando…' : 'Devolver a WA'}
+              </Button>
+            )}
           </div>
           {status === 'convertido' && !linkedQuotation && (
             <div className="rounded-lg border p-3 space-y-2" style={{ background: '#f0fdf4', borderColor: '#86efac' }}>
