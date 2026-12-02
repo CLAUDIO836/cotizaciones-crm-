@@ -5962,8 +5962,6 @@ if ($action === 'wa_send_template') {
 
     // Guardar mensaje saliente en wa_cloud_messages para mostrarlo en bandeja
     $templateText = "Hola {$nombre} 👋 Hace un tiempo iniciaste una consulta de transporte con nosotros, pero no alcanzamos a prepararte la cotización.\n\n¿Sigues necesitando transporte? Completa tus datos (1 minuto) y te cotizamos de inmediato 🚌\n\n👉 https://crm.transccl.cl/form/{$phone}";
-    $msgId = \Ramsey\Uuid\Uuid::uuid4()->toString();
-    // UUID simple sin librería
     $msgId = sprintf('%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
         mt_rand(0,0xffff),mt_rand(0,0xffff),mt_rand(0,0xffff),
         mt_rand(0,0x0fff)|0x4000,mt_rand(0,0x3fff)|0x8000,
