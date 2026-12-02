@@ -9520,6 +9520,23 @@ if ($action === 'lead_link_quotation') {
     ok(['quotation_id' => $quotation['id'], 'quotation_number' => $quotation['number']]);
 }
 
+// ── Buscar conversación WA por teléfono ──────────────────────────────────────
+if ($action === 'wa_conv_by_phone') {
+    requireAuth();
+    $phone = $_GET['phone'] ?? null;
+    if (!$phone) err('phone requerido');
+    $digits = preg_replace('/\D/', '', $phone);
+    $variants = [$digits];
+    if (!str_starts_with($digits, '56')) $variants[] = '56' . $digits;
+    $ph = implode(',', array_fill(0, count($variants), '?'));
+    $stmt = db()->prepare("SELECT id, contact_name, bot_active, stage FROM wa_cloud_conversations WHERE phone IN ($ph) ORDER BY created_at DESC LIMIT 1");
+    $stmt->execute($variants);
+    $conv = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$conv) { ok(null); exit; }
+    $conv['bot_active'] = (bool)(int)$conv['bot_active'];
+    ok($conv);
+}
+
 if ($action === 'lead_activity_create') {
     $me = requireAuth();
     $b  = body();

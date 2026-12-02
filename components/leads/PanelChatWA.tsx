@@ -1,0 +1,221 @@
+'use client'
+
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { X, Send, MessageCircle, ExternalLink } from 'lucide-react'
+
+const CRM_API = 'https://www.transccl.cl/crm-api.php'
+
+type Msg = {
+  id: string
+  direction: 'in' | 'out'
+  content: string
+  msg_type?: string
+  sender_type?: string
+  created_at: string
+}
+
+type Conv = {
+  id: string
+  contact_name: string | null
+  bot_active: boolean
+  stage: string | null
+}
+
+interface Props {
+  phone: string
+  contactName: string
+  onClose: () => void
+}
+
+function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '')
+  if (digits.startsWith('56') && digits.length >= 10) return digits
+  if (digits.length === 8 || digits.length === 9) return `56${digits}`
+  return digits
+}
+
+function formatTime(iso: string) {
+  try {
+    return new Date(iso).toLocaleString('es-CL', {
+      hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit',
+    })
+  } catch { return '' }
+}
+
+export default function PanelChatWA({ phone, contactName, onClose }: Props) {
+  const [conv, setConv]       = useState<Conv | null | 'not_found'>('not_found')
+  const [msgs, setMsgs]       = useState<Msg[]>([])
+  const [text, setText]       = useState('')
+  const [sending, setSending] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError]     = useState<string | null>(null)
+  const bottomRef = useRef<HTMLDivElement>(null)
+  const pollRef   = useRef<ReturnType<typeof setInterval> | null>(null)
+  const normalized = normalizePhone(phone)
+
+  async function fetchConv() {
+    try {
+      const r = await fetch(`${CRM_API}?action=wa_conv_by_phone&phone=${encodeURIComponent(normalized)}`, {
+        credentials: 'include',
+      })
+      const j = await r.json()
+      setConv(j.data ?? 'not_found')
+      return j.data as Conv | null
+    } catch { return null }
+  }
+
+  async function fetchMsgs(convId: string) {
+    try {
+      const r = await fetch(`${CRM_API}?action=wa_cloud_messages&conv_id=${encodeURIComponent(convId)}`, {
+        credentials: 'include',
+      })
+      const j = await r.json()
+      const list: Msg[] = j.data?.messages ?? []
+      setMsgs(list)
+    } catch {}
+  }
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    const c = await fetchConv()
+    if (c?.id) await fetchMsgs(c.id)
+    setLoading(false)
+  }, [normalized])
+
+  useEffect(() => {
+    load()
+    return () => { if (pollRef.current) clearInterval(pollRef.current) }
+  }, [load])
+
+  // Poll mensajes cada 6s si hay conversación
+  useEffect(() => {
+    if (!conv || conv === 'not_found') return
+    pollRef.current = setInterval(async () => {
+      await fetchMsgs((conv as Conv).id)
+    }, 6000)
+    return () => { if (pollRef.current) clearInterval(pollRef.current) }
+  }, [conv])
+
+  // Scroll al último mensaje
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [msgs])
+
+  async function sendMsg() {
+    if (!text.trim() || sending) return
+    setSending(true)
+    setError(null)
+    try {
+      const r = await fetch(`${CRM_API}?action=wa_cloud_send`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: normalized, text: text.trim() }),
+      })
+      const j = await r.json()
+      if (!r.ok) { setError(j.error ?? 'Error al enviar'); return }
+      setText('')
+      // Recargar mensajes tras envío (si hay conv, puede haber creado una)
+      const c = await fetchConv()
+      if (c?.id) await fetchMsgs(c.id)
+    } catch (e) {
+      setError('Error de conexión')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      {/* Fondo semiopaco */}
+      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
+
+      {/* Panel */}
+      <div className="relative z-10 w-full max-w-sm h-full bg-white shadow-2xl flex flex-col">
+
+        {/* Header */}
+        <div className="flex items-center gap-3 px-4 py-3 border-b" style={{ background: '#25D366' }}>
+          <MessageCircle className="w-5 h-5 text-white flex-shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="text-white font-semibold text-sm truncate">{contactName}</div>
+            <div className="text-green-100 text-xs">{phone}</div>
+          </div>
+          {conv && conv !== 'not_found' && (
+            <a
+              href={`/bandeja?conv=${(conv as Conv).id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-white hover:text-green-100 flex-shrink-0"
+              title="Abrir en Bandeja WA"
+            >
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          )}
+          <button onClick={onClose} className="text-white hover:text-green-100 flex-shrink-0">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body: mensajes */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-2" style={{ background: '#ece5dd' }}>
+          {loading && (
+            <div className="flex items-center justify-center h-32 text-sm text-gray-500">
+              Cargando conversación…
+            </div>
+          )}
+
+          {!loading && conv === 'not_found' && msgs.length === 0 && (
+            <div className="flex flex-col items-center justify-center h-32 gap-2 text-center">
+              <MessageCircle className="w-8 h-8 text-gray-300" />
+              <p className="text-sm text-gray-500">Sin conversación WA previa</p>
+              <p className="text-xs text-gray-400">Escribe un mensaje para iniciar el chat</p>
+            </div>
+          )}
+
+          {!loading && msgs.map((m) => (
+            <div key={m.id} className={`flex ${m.direction === 'out' ? 'justify-end' : 'justify-start'}`}>
+              <div className={`max-w-[80%] rounded-xl px-3 py-2 text-sm shadow-sm ${
+                m.direction === 'out'
+                  ? 'bg-[#dcf8c6] text-gray-900 rounded-br-sm'
+                  : 'bg-white text-gray-900 rounded-bl-sm'
+              }`}>
+                <p className="whitespace-pre-wrap break-words leading-snug">{m.content}</p>
+                <p className="text-[10px] text-gray-400 mt-0.5 text-right">{formatTime(m.created_at)}</p>
+              </div>
+            </div>
+          ))}
+
+          <div ref={bottomRef} />
+        </div>
+
+        {/* Error */}
+        {error && (
+          <div className="px-4 py-2 bg-red-50 border-t border-red-100 text-xs text-red-600">
+            ⚠ {error}
+          </div>
+        )}
+
+        {/* Input */}
+        <div className="border-t bg-white px-3 py-2 flex items-end gap-2">
+          <textarea
+            value={text}
+            onChange={e => setText(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg() } }}
+            placeholder="Escribe un mensaje…"
+            rows={2}
+            className="flex-1 resize-none rounded-2xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:border-green-400 leading-snug"
+          />
+          <button
+            onClick={sendMsg}
+            disabled={!text.trim() || sending}
+            className="w-9 h-9 flex items-center justify-center rounded-full text-white transition-colors disabled:opacity-40 flex-shrink-0"
+            style={{ background: '#25D366' }}
+            title="Enviar"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
