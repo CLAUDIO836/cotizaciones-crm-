@@ -109,14 +109,25 @@ export default function PanelChatWA({ phone, contactName, onClose }: Props) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: normalized, text: text.trim() }),
       })
-      const j = await r.json()
-      if (!r.ok) { setError(j.error ?? 'Error al enviar'); return }
+      // Parsear JSON de forma segura
+      let j: Record<string, unknown> = {}
+      try { j = await r.json() } catch { /* respuesta no-JSON */ }
+
+      if (!r.ok) {
+        const msg = (j.error ?? j.message ?? `Error ${r.status}`) as string
+        // Error 24h WhatsApp: ventana de conversación cerrada
+        if (r.status === 400 && String(msg).includes('131047')) {
+          setError('Ventana de 24h cerrada — el cliente debe escribir primero')
+        } else {
+          setError(msg)
+        }
+        return
+      }
       setText('')
-      // Recargar mensajes tras envío (si hay conv, puede haber creado una)
       const c = await fetchConv()
       if (c?.id) await fetchMsgs(c.id)
     } catch (e) {
-      setError('Error de conexión')
+      setError(`Sin conexión: ${e instanceof Error ? e.message : 'intenta de nuevo'}`)
     } finally {
       setSending(false)
     }
