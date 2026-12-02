@@ -28,6 +28,7 @@ interface Props {
   contactName: string
   convId?: string   // si ya se conoce, saltea el lookup por teléfono
   onClose: () => void
+  onConvLoaded?: (convId: string) => void
 }
 
 function normalizePhone(raw: string): string {
@@ -45,7 +46,7 @@ function formatTime(iso: string) {
   } catch { return '' }
 }
 
-export default function PanelChatWA({ phone, contactName, convId: initialConvId, onClose }: Props) {
+export default function PanelChatWA({ phone, contactName, convId: initialConvId, onClose, onConvLoaded }: Props) {
   const [conv, setConv]       = useState<Conv | null | 'not_found'>('not_found')
   const [msgs, setMsgs]       = useState<Msg[]>([])
   const [text, setText]       = useState('')
@@ -77,12 +78,15 @@ export default function PanelChatWA({ phone, contactName, convId: initialConvId,
   const load = useCallback(async () => {
     setLoading(true)
     if (initialConvId) {
-      // conv_id ya conocido — cargar directamente
       setConv({ id: initialConvId, contact_name: contactName, bot_active: false, stage: null })
       await fetchMsgs(initialConvId)
+      onConvLoaded?.(initialConvId)
     } else {
       const c = await fetchConv()
-      if (c?.id) await fetchMsgs(c.id)
+      if (c?.id) {
+        await fetchMsgs(c.id)
+        onConvLoaded?.(c.id)
+      }
     }
     setLoading(false)
   }, [normalized, initialConvId])
