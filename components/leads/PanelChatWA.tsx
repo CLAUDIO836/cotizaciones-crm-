@@ -3,7 +3,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { X, Send, MessageCircle, ExternalLink } from 'lucide-react'
 
-const CRM_API = 'https://www.transccl.cl/crm-api.php'
+// Rutas Next.js (mismo origen = sin CORS)
+const API_CONV = '/api/wa/conv'
+const API_SEND = '/api/wa/send'
 
 type Msg = {
   id: string
@@ -55,9 +57,7 @@ export default function PanelChatWA({ phone, contactName, onClose }: Props) {
 
   async function fetchConv() {
     try {
-      const r = await fetch(`${CRM_API}?action=wa_conv_by_phone&phone=${encodeURIComponent(normalized)}`, {
-        credentials: 'include',
-      })
+      const r = await fetch(`${API_CONV}?phone=${encodeURIComponent(normalized)}`)
       const j = await r.json()
       setConv(j.data ?? 'not_found')
       return j.data as Conv | null
@@ -66,9 +66,7 @@ export default function PanelChatWA({ phone, contactName, onClose }: Props) {
 
   async function fetchMsgs(convId: string) {
     try {
-      const r = await fetch(`${CRM_API}?action=wa_cloud_messages&conv_id=${encodeURIComponent(convId)}`, {
-        credentials: 'include',
-      })
+      const r = await fetch(`${API_CONV}?conv_id=${encodeURIComponent(convId)}`)
       const j = await r.json()
       const list: Msg[] = j.data?.messages ?? []
       setMsgs(list)
@@ -106,9 +104,8 @@ export default function PanelChatWA({ phone, contactName, onClose }: Props) {
     setSending(true)
     setError(null)
     try {
-      const r = await fetch(`${CRM_API}?action=wa_cloud_send`, {
+      const r = await fetch(API_SEND, {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: normalized, text: text.trim() }),
       })
