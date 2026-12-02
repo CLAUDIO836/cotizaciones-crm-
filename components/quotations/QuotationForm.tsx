@@ -521,11 +521,37 @@ export default function QuotationForm({ clients, pipelines = [], sellers = [], c
       })
       const json = await res.json()
       if (!res.ok) {
-        if (res.status === 409 && json.existing_client) {
-          toast.error(`Este RUT ya está registrado para "${json.existing_client.name}". Búscalo por RUT en el campo de arriba.`)
-        } else {
-          toast.error(json.message ?? json.error ?? 'Error al crear cliente')
+        if (res.status === 409 && json.existing_client?.id) {
+          // Cliente ya existe: cargarlo directamente en vez de pedir que lo busquen
+          toast.success(`Cliente ya registrado — cargando datos de "${json.existing_client.name}"`)
+          const existingId = json.existing_client.id as string
+          // Obtener contactos del cliente existente
+          let contactId: string | null = null
+          try {
+            const rExist = await fetch(`/api/clients?id=${existingId}`)
+            const jExist = await rExist.json()
+            const contacts = jExist?.data?.contacts ?? []
+            if (contacts.length === 1) contactId = contacts[0].id
+            else if (contacts.length === 0) {
+              // Sin contacto: crear uno con los datos del form
+              const resC = await fetch('/api/clients', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  _action: 'create_contact',
+                  client_id: existingId,
+                  name: newClientName.trim(),
+                  email: newClientEmail.trim() || null,
+                  phone_mobile: newClientCelular.trim() || null,
+                }),
+              })
+              const jC = await resC.json()
+              contactId = jC.data?.id ?? null
+            }
+          } catch { /* no bloquear */ }
+          return { id: existingId, contactId }
         }
+        toast.error(json.message ?? json.error ?? 'Error al crear cliente')
         return null
       }
       const clientId = json.data?.id ?? null
