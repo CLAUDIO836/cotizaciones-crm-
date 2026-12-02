@@ -31,6 +31,8 @@ interface Conversation {
   service_vehicle: string | null
   created_at: string | null
   wa_draft_quote_id: string | null
+  quotation_number: string | null
+  quotation_status: 'open' | 'won' | 'lost' | null
   last_msg_direction: 'in' | 'out' | null
   last_msg_status: string | null
 }
@@ -230,6 +232,7 @@ export default function Bandeja({ user }: { user: UserSession }) {
   const tabExec    = initialExec  // deriva directo de searchParams → siempre sincronizado
   const initialConv = searchParams.get('conv') ?? null
   const [conversations, setConversations] = useState<Conversation[]>([])
+  const [loadError, setLoadError]         = useState<string | null>(null)
   const [activeId, setActiveId]           = useState<string | null>(null)
   const [deepLinkPending, setDeepLinkPending] = useState<string | null>(initialConv)
   const [messages, setMessages]           = useState<Message[]>([])
@@ -391,7 +394,12 @@ export default function Bandeja({ user }: { user: UserSession }) {
     if (filterStage) params.set('stage', filterStage)
     try {
       const res = await fetch(`/api/whatsapp/cloud/list?${params}`)
-      if (!res.ok) return
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        setLoadError(err?.error ?? `Error ${res.status}`)
+        return
+      }
+      setLoadError(null)
       const data: Conversation[] = await res.json()
 
       // Browser notifications + sound for new INBOUND messages
@@ -811,6 +819,14 @@ export default function Bandeja({ user }: { user: UserSession }) {
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Error banner */}
+        {loadError && (
+          <div style={{ padding: '8px 16px', background: '#fef2f2', borderBottom: '1px solid #fecaca', fontSize: 12, color: '#dc2626', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span>⚠️ Error cargando conversaciones: {loadError}</span>
+            <button onClick={() => loadConversations()} style={{ marginLeft: 'auto', fontSize: 11, color: '#dc2626', background: 'none', border: '1px solid #fca5a5', borderRadius: 4, padding: '2px 8px', cursor: 'pointer' }}>Reintentar</button>
           </div>
         )}
 
@@ -1485,6 +1501,15 @@ function ConvSection({ title, items, activeId, onSelect, userId }: {
                     : null}
                   {c.last_message || '—'}
                 </div>
+                {c.quotation_status === 'won' && (
+                  <span style={{ fontSize: 10, fontWeight: 600, background: '#dcfce7', color: '#166534', borderRadius: 10, padding: '1px 6px', flexShrink: 0 }}>Ganada</span>
+                )}
+                {c.quotation_status === 'open' && (
+                  <span style={{ fontSize: 10, fontWeight: 600, background: '#dbeafe', color: '#1e40af', borderRadius: 10, padding: '1px 6px', flexShrink: 0 }}>Abierta</span>
+                )}
+                {c.quotation_status === 'lost' && (
+                  <span style={{ fontSize: 10, fontWeight: 600, background: '#f3f4f6', color: '#6b7280', borderRadius: 10, padding: '1px 6px', flexShrink: 0 }}>Perdida</span>
+                )}
                 {unread ? (
                   <span style={{
                     fontSize: 11, fontWeight: 700, background: '#16a34a', color: '#fff',

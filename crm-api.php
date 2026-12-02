@@ -5595,11 +5595,14 @@ if ($action === 'wa_cloud_list') {
                c.unread_count, c.notes, c.contact_rut, c.service_date, c.created_at,
                c.contact_email, c.service_origin, c.service_destination, c.service_passengers, c.service_type, c.service_vehicle,
                c.wa_draft_quote_id,
+               q.number AS quotation_number,
+               q.status AS quotation_status,
                p.name AS assigned_name,
                m.content AS last_message,
                m.direction AS last_msg_direction,
                m.status AS last_msg_status
         FROM wa_cloud_conversations c
+        LEFT JOIN quotations q ON q.id = c.wa_draft_quote_id
         LEFT JOIN profiles p ON p.id = c.assigned_to
         LEFT JOIN wa_cloud_messages m ON m.id = (
             SELECT id FROM wa_cloud_messages
