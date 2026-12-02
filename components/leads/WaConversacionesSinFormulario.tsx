@@ -617,9 +617,10 @@ const MONTH_NAMES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct'
 
 export default function WaConversacionesSinFormulario({ convs, sellers }: { convs: WaSolicitud[]; sellers: UserSession[] }) {
   const [filterEjecutivo, setFilterEjecutivo] = useState('')
-  const [filterYear,  setFilterYear]  = useState('')
-  const [filterMonth, setFilterMonth] = useState('')
-  const [filterDay,   setFilterDay]   = useState('')
+  const [filterYear,    setFilterYear]    = useState('')
+  const [filterMonth,   setFilterMonth]   = useState('')
+  const [filterDay,     setFilterDay]     = useState('')
+  const [filterSinFecha, setFilterSinFecha] = useState(false)
   const [subTab, setSubTab]   = useState<WaSubTab>('espera')
   const [showTodos, setShowTodos] = useState(false)
   const [promotedIds, setPromotedIds]   = useState<Map<string, string>>(new Map())
@@ -702,7 +703,7 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
       .map(d => d.slice(8, 10))
   )).sort()
 
-  function clearDateFilters() { setFilterYear(''); setFilterMonth(''); setFilterDay('') }
+  function clearDateFilters() { setFilterYear(''); setFilterMonth(''); setFilterDay(''); setFilterSinFecha(false) }
 
   // Ejecutivos únicos
   const ejecutivosConConvs = Array.from(
@@ -717,9 +718,12 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
       if (filterEjecutivo === 'sin_asignar') { if (c.assigned_name) return false }
       else if (filterEjecutivo && c.assigned_name !== filterEjecutivo) return false
       const sd = c.service_date ?? ''
-      if (filterYear  && sd.slice(0, 4) !== filterYear)  return false
-      if (filterMonth && sd.slice(5, 7) !== filterMonth)  return false
-      if (filterDay   && sd.slice(8, 10) !== filterDay)   return false
+      if (filterSinFecha) { if (sd) return false }
+      else {
+        if (filterYear  && sd.slice(0, 4) !== filterYear)  return false
+        if (filterMonth && sd.slice(5, 7) !== filterMonth)  return false
+        if (filterDay   && sd.slice(8, 10) !== filterDay)   return false
+      }
       return true
     })
     .sort((a, b) => new Date(b.last_msg_at || b.created_at).getTime() - new Date(a.last_msg_at || a.created_at).getTime())
@@ -768,7 +772,8 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
           <select
             value={filterYear}
             onChange={e => { setFilterYear(e.target.value); setFilterMonth(''); setFilterDay('') }}
-            className="text-xs border rounded-lg px-2.5 py-1.5 bg-white font-medium"
+            disabled={filterSinFecha}
+            className="text-xs border rounded-lg px-2.5 py-1.5 bg-white font-medium disabled:opacity-40"
             style={{ borderColor: filterYear ? '#7c3aed' : '#e5e7eb', color: filterYear ? '#7c3aed' : '#6b7280' }}
           >
             <option value="">Año</option>
@@ -778,7 +783,8 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
           <select
             value={filterMonth}
             onChange={e => { setFilterMonth(e.target.value); setFilterDay('') }}
-            className="text-xs border rounded-lg px-2.5 py-1.5 bg-white font-medium"
+            disabled={filterSinFecha}
+            className="text-xs border rounded-lg px-2.5 py-1.5 bg-white font-medium disabled:opacity-40"
             style={{ borderColor: filterMonth ? '#7c3aed' : '#e5e7eb', color: filterMonth ? '#7c3aed' : '#6b7280' }}
           >
             <option value="">Mes</option>
@@ -790,14 +796,26 @@ export default function WaConversacionesSinFormulario({ convs, sellers }: { conv
           <select
             value={filterDay}
             onChange={e => setFilterDay(e.target.value)}
-            className="text-xs border rounded-lg px-2.5 py-1.5 bg-white font-medium"
+            disabled={filterSinFecha}
+            className="text-xs border rounded-lg px-2.5 py-1.5 bg-white font-medium disabled:opacity-40"
             style={{ borderColor: filterDay ? '#7c3aed' : '#e5e7eb', color: filterDay ? '#7c3aed' : '#6b7280' }}
           >
             <option value="">Día</option>
             {availableDays.map(d => <option key={d} value={d}>{parseInt(d)}</option>)}
           </select>
+          {/* Sin fecha */}
+          <button
+            onClick={() => { setFilterSinFecha(v => !v); setFilterYear(''); setFilterMonth(''); setFilterDay('') }}
+            className="text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-colors"
+            style={filterSinFecha
+              ? { background: '#374151', color: 'white', borderColor: '#374151' }
+              : { background: '#f9fafb', color: '#6b7280', borderColor: '#e5e7eb' }}
+          >
+            Sin fecha
+            <span className="ml-1 opacity-70">{baseList.filter(c => !c.service_date).length}</span>
+          </button>
           {/* Limpiar si hay algo activo */}
-          {(filterYear || filterMonth || filterDay) && (
+          {(filterYear || filterMonth || filterDay || filterSinFecha) && (
             <button
               onClick={clearDateFilters}
               className="text-xs flex items-center gap-1 px-2 py-1.5 rounded-lg border transition-colors"
