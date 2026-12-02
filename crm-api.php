@@ -5505,11 +5505,15 @@ if ($action === 'wa_cloud_send') {
     if ($status >= 400) err($respData['error']['message'] ?? "Meta API error $status", $status);
 
     // Guardar mensaje saliente en DB y pausar bot (ejecutiva toma el control)
+    // Migraciones necesarias antes de insertar
+    try { db()->exec("ALTER TABLE wa_cloud_messages ADD COLUMN sender_type VARCHAR(20) NULL"); } catch (PDOException $e) {}
+    try { db()->exec("ALTER TABLE wa_cloud_conversations ADD COLUMN handoff_requested_at DATETIME NULL"); } catch (PDOException $e) {}
+
     $wamid    = $respData['messages'][0]['id'] ?? null;
     $pDigits  = preg_replace('/\D/', '', $phone);
     $pWith56  = str_starts_with($pDigits, '56') ? $pDigits : '56' . $pDigits;
     $pWithout = str_starts_with($pDigits, '56') ? substr($pDigits, 2) : $pDigits;
-    $pVars    = array_unique([$pDigits, $pWith56, $pWithout]);
+    $pVars    = array_values(array_unique([$pDigits, $pWith56, $pWithout]));
     $pPh      = implode(',', array_fill(0, count($pVars), '?'));
     $convStmt = db()->prepare("SELECT id FROM wa_cloud_conversations WHERE phone IN ($pPh)");
     $convStmt->execute($pVars);
