@@ -483,21 +483,22 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
             if ($fichaFields) {
                 $fichaVals[] = $convId;
                 $pdo->prepare("UPDATE wa_cloud_conversations SET " . implode(', ', $fichaFields) . " WHERE id = ?")->execute($fichaVals);
+                // Recargar $conv para que el safety net vea los datos recién guardados
+                $reloadStmt = $pdo->prepare("SELECT * FROM wa_cloud_conversations WHERE id = ?");
+                $reloadStmt->execute([$convId]);
+                $conv = $reloadStmt->fetch(PDO::FETCH_ASSOC) ?: $conv;
             }
             // Limpiar bloque del mensaje visible
             $botReply = trim(preg_replace('/\[FICHA_JSON:[^\]]+\]/', '', $botReply));
         }
 
         // Safety net: si el formulario aún no fue enviado y el bot olvidó incluir el link, inyectarlo
-        // No inyectar si: formulario ya completado, O si los datos del servicio ya están en la ficha (chat)
-        // Excepción: si stage='nuevo', la conversación es nueva aunque queden datos históricos en BD —
-        // esos datos no representan la solicitud actual y no deben bloquear el envío del formulario.
+        // No inyectar si: formulario ya completado, O si los datos del servicio ya están en la ficha (chat o form)
         $formYaEnviado   = !empty($conv['form_link_sent_at']);
         $formSubmitado   = !empty($conv['form_submitted_at']);
         $serviceDatosOk  = !empty($conv['service_origin']) && !empty($conv['service_destination'])
                         && !empty($conv['service_date'])   && !empty($conv['service_passengers'])
-                        && !empty($conv['service_type'])
-                        && ($conv['stage'] !== 'nuevo'); // datos históricos no aplican a conversación nueva
+                        && !empty($conv['service_type']);
         $stageActual = $conv['stage'] ?? 'nuevo';
         // Safety net: solo inyectar form si es un prospecto real (no spam/bloqueado/perdido y no escalando)
         if (!$shouldBlock && !$shouldEscalate
