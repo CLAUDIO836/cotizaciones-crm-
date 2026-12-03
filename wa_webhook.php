@@ -364,23 +364,19 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
                 // 6h sin respuesta → bot retoma automáticamente
                 error_log("[wa_webhook] AUTO_REACTIVATE_6H phone={$phone} conv={$convId} last_human=" . ($lastHumanRow['created_at'] ?? 'nunca'));
             }
+            // Reactivar bot SIN borrar el contexto: conservar stage, formulario y ficha.
+            // Resetear solo el handoff y el contador de seguimiento.
             $pdo->prepare(
                 "UPDATE wa_cloud_conversations
                  SET bot_active = 1,
-                     stage = 'nuevo',
                      followup_count = 0,
-                     form_link_sent_at = NULL,
-                     form_submitted_at = NULL,
                      handoff_requested_at = NULL
                  WHERE id = ?"
             )->execute([$convId]);
             $botActive = true;
-            $conv['bot_active']          = 1;
-            $conv['stage']               = 'nuevo';
-            $conv['form_link_sent_at']   = null;
-            $conv['form_submitted_at']   = null;
-            $conv['handoff_requested_at']= null;
-            error_log("[wa_webhook] REACTIVATE phone={$phone} conv={$convId}");
+            $conv['bot_active']           = 1;
+            $conv['handoff_requested_at'] = null;
+            error_log("[wa_webhook] REACTIVATE phone={$phone} conv={$convId} stage=" . ($conv['stage'] ?? '?'));
         }
 
         error_log("[wa_webhook] PROC phone={$phone} wamid={$wamid} ai=" . (bool)_AI_KEY . " wa=" . (bool)_WA_TOKEN);
@@ -500,9 +496,11 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
                         && !empty($conv['service_date'])   && !empty($conv['service_passengers'])
                         && !empty($conv['service_type']);
         $stageActual = $conv['stage'] ?? 'nuevo';
-        // Safety net: solo inyectar form si es un prospecto real (no spam/bloqueado/perdido y no escalando)
+        // Safety net: inyectar form solo si el cliente aún NO ha completado datos del servicio
+        // y la conversación está en etapa inicial (no cotizando, no bloqueado, no perdido).
+        $stageAvanzado = in_array($stageActual, ['cotizando', 'formulario_enviado', 'ganado', 'bloqueado', 'perdido']);
         if (!$shouldBlock && !$shouldEscalate
-            && !in_array($stageActual, ['bloqueado', 'perdido'])
+            && !$stageAvanzado
             && !$formYaEnviado && !$formSubmitado && !$serviceDatosOk
             && $botReply && !str_contains($botReply, 'crm.transccl.cl/form/')) {
             $botReply .= "\n\nhttps://crm.transccl.cl/form/{$phone}?utm_source=sofia";
