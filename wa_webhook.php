@@ -273,7 +273,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
         $pdo = db();
 
         // Upsert conversación (incluye ficha para pasarla al bot)
-        $stmt = $pdo->prepare("SELECT id, bot_active, stage, assigned_to, contact_name, contact_email, contact_rut, service_origin, service_destination, service_date, service_passengers, service_type, service_vehicle, form_link_sent_at, form_submitted_at, followup_count, handoff_requested_at, wa_draft_quote_id, reactivacion_at FROM wa_cloud_conversations WHERE phone = ?");
+        $stmt = $pdo->prepare("SELECT id, bot_active, stage, assigned_to, contact_name, contact_email, contact_rut, service_origin, service_destination, service_date, service_passengers, service_type, service_vehicle, form_link_sent_at, form_submitted_at, followup_count, handoff_requested_at, wa_draft_quote_id, reactivacion_at, last_customer_msg_at FROM wa_cloud_conversations WHERE phone = ?");
         $stmt->execute([$phone]);
         $conv = $stmt->fetch();
 
@@ -377,6 +377,31 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
             $conv['bot_active']           = 1;
             $conv['handoff_requested_at'] = null;
             error_log("[wa_webhook] REACTIVATE phone={$phone} conv={$convId} stage=" . ($conv['stage'] ?? '?'));
+        }
+
+        // ── Detección retorno frío: lead inactivo >24h que vuelve a escribir ────────
+        // Si el bot está activo, la conversación no ha progresado (nuevo/formulario_enviado)
+        // y el cliente no había escrito en más de 24h → escalar a ejecutiva con mensaje cálido.
+        // $conv['last_customer_msg_at'] es el valor ANTERIOR al mensaje actual (capturado en SELECT inicial).
+        $prevLastCustomerAt = $conv['last_customer_msg_at'] ?? null;
+        if ($botActive && $prevLastCustomerAt) {
+            $horasTranscurridas = (time() - strtotime($prevLastCustomerAt)) / 3600;
+            $stageNoProgreso    = in_array($conv['stage'] ?? 'nuevo', ['nuevo', 'formulario_enviado']);
+            if ($horasTranscurridas >= 24 && $stageNoProgreso) {
+                $greeting = $name ? "¡Hola {$name}!" : '¡Hola!';
+                $msgFrio  = "{$greeting} 😊 Qué bueno que nos escribes.\n" .
+                            "Para darte la mejor atención, voy a pasarte con una de nuestras ejecutivas que te podrá ayudar directamente 🚌\n" .
+                            "¡Ya te contactamos!";
+                $wamidFrio = sendWA($phone, $msgFrio);
+                if ($wamidFrio) {
+                    $pdo->prepare("INSERT IGNORE INTO wa_cloud_messages (id, conversation_id, wamid, direction, content, sender_type, created_at) VALUES (?,?,?,'out',?,'bot',NOW())")
+                        ->execute([dbUuid(), $convId, $wamidFrio, $msgFrio]);
+                }
+                $pdo->prepare("UPDATE wa_cloud_conversations SET bot_active = 0, handoff_requested_at = NOW() WHERE id = ?")
+                    ->execute([$convId]);
+                error_log("[wa_webhook] COLD_RETURN phone={$phone} horas=" . round($horasTranscurridas, 1) . " stage={$conv['stage']}");
+                return;
+            }
         }
 
         error_log("[wa_webhook] PROC phone={$phone} wamid={$wamid} ai=" . (bool)_AI_KEY . " wa=" . (bool)_WA_TOKEN);
@@ -1012,7 +1037,15 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            "- \"hora_salida\": hora de salida en formato HH:MM (24h). Ejemplo: '09:00'.\n" .
            "- \"hora_retorno\": hora aproximada de regreso al colegio/empresa en formato HH:MM (24h). Ejemplo: '15:00'. Puede ser aproximada.\n" .
            "- \"pasajeros\": número de pasajeros (solo el número).\n" .
-           "- \"tipo\": tipo de servicio (ej. \"salida educativa\", \"arriendo\", \"traslado personal\").\n" .
+           "- \"tipo\": tipo de servicio — usa EXACTAMENTE uno de estos valores (minúsculas, sin tildes):\n" .
+           "  * \"salida educativa\" — colegio, jardin infantil, gira de estudio, actividad escolar.\n" .
+           "  * \"arriendo bus\" — arriendo de bus para paseo, evento, grupo, turismo.\n" .
+           "  * \"arriendo minibus\" — arriendo de minibus o taxibus para grupo pequeño.\n" .
+           "  * \"traslado personal\" — transporte diario de trabajadores a faenas, plantas, oficinas (recurrente).\n" .
+           "  * \"traslado ejecutivo\" — van con chofer para ejecutivos, aeropuerto, grupo VIP.\n" .
+           "  * \"evento\" — matrimonio, fiesta corporativa, actividad especial de un dia.\n" .
+           "  * \"viaje\" — turismo, gira, viaje largo fuera de Santiago.\n" .
+           "  Nunca uses variaciones como 'arriendo de bus', 'Evento privado', 'traslado de personal', etc.\n" .
            "- Si no hay NINGÚN dato aún, no incluyas el bloque.\n\n" .
            "## BASE DE CONOCIMIENTO TRANSCCL\n" .
            "TransCCL (Transportes Transccl SpA): empresa chilena de transporte de pasajeros con 15 años de experiencia (desde 2010).\n" .
