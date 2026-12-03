@@ -5767,6 +5767,108 @@ if ($action === 'wa_conv_delete') {
     ok(['deleted' => true]);
 }
 
+// ── Auditoría bot WhatsApp ───────────────────────────────────────────────────
+if ($action === 'wa_audit') {
+    $me = requireAuth();
+    if (!isAdmin($me)) err('Solo administradores');
+    $pdo = db();
+
+    // Resumen general por stage
+    $stages = $pdo->query("
+        SELECT stage, COUNT(*) cnt,
+               SUM(CASE WHEN bot_active=1 THEN 1 ELSE 0 END) bot_on,
+               SUM(CASE WHEN form_submitted_at IS NOT NULL THEN 1 ELSE 0 END) con_form,
+               SUM(CASE WHEN service_origin IS NOT NULL AND service_destination IS NOT NULL
+                         AND service_date IS NOT NULL AND service_passengers IS NOT NULL
+                         AND service_type IS NOT NULL THEN 1 ELSE 0 END) datos_completos
+        FROM wa_cloud_conversations
+        GROUP BY stage ORDER BY cnt DESC
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    // Conversaciones donde el bot mandó el formulario pero el cliente nunca lo llenó
+    $formNoSubmit = $pdo->query("
+        SELECT COUNT(*) cnt FROM wa_cloud_conversations
+        WHERE form_link_sent_at IS NOT NULL AND form_submitted_at IS NULL
+    ")->fetchColumn();
+
+    // Conversaciones con datos completos por chat pero sin formulario formal
+    $datosPorChat = $pdo->query("
+        SELECT COUNT(*) cnt FROM wa_cloud_conversations
+        WHERE form_submitted_at IS NULL
+          AND service_origin IS NOT NULL AND service_destination IS NOT NULL
+          AND service_date IS NOT NULL AND service_passengers IS NOT NULL
+          AND service_type IS NOT NULL
+    ")->fetchColumn();
+
+    // Top 10 conversaciones con más mensajes del bot (posible loop)
+    $loops = $pdo->query("
+        SELECT c.phone, c.contact_name, c.stage,
+               SUM(CASE WHEN m.direction='out' AND m.sender_type='bot' THEN 1 ELSE 0 END) bot_msgs,
+               SUM(CASE WHEN m.direction='in' THEN 1 ELSE 0 END) client_msgs,
+               c.form_link_sent_at IS NOT NULL has_form,
+               c.form_submitted_at IS NOT NULL submitted,
+               c.service_type, c.client_type
+        FROM wa_cloud_conversations c
+        JOIN wa_cloud_messages m ON m.conversation_id = c.id
+        GROUP BY c.id
+        HAVING bot_msgs >= 4
+        ORDER BY bot_msgs DESC
+        LIMIT 20
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    // Dónde se traban: conversaciones activas sin llegar a client_type
+    $sinClientType = $pdo->query("
+        SELECT COUNT(*) cnt FROM wa_cloud_conversations
+        WHERE bot_active=1 AND stage NOT IN ('bloqueado','perdido','escalado')
+          AND client_type IS NULL
+          AND service_origin IS NOT NULL
+    ")->fetchColumn();
+
+    // Tipos de servicio más comunes
+    $tiposServicio = $pdo->query("
+        SELECT service_type, COUNT(*) cnt FROM wa_cloud_conversations
+        WHERE service_type IS NOT NULL
+        GROUP BY service_type ORDER BY cnt DESC LIMIT 10
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    // Conversaciones activas que llevan más de 24h sin respuesta del cliente
+    $inactivas = $pdo->query("
+        SELECT COUNT(*) cnt FROM wa_cloud_conversations c
+        WHERE c.bot_active = 1
+          AND c.stage NOT IN ('bloqueado','perdido')
+          AND (
+            SELECT MAX(m.created_at) FROM wa_cloud_messages m
+            WHERE m.conversation_id = c.id AND m.direction = 'in'
+          ) < NOW() - INTERVAL 24 HOUR
+    ")->fetchColumn();
+
+    // Tasa de abandono: form enviado vs completado por semana (últimas 8 semanas)
+    $embudo = $pdo->query("
+        SELECT
+            YEARWEEK(created_at, 1) semana,
+            COUNT(*) total,
+            SUM(CASE WHEN form_link_sent_at IS NOT NULL THEN 1 ELSE 0 END) form_enviado,
+            SUM(CASE WHEN form_submitted_at IS NOT NULL THEN 1 ELSE 0 END) form_completado,
+            SUM(CASE WHEN service_origin IS NOT NULL AND service_destination IS NOT NULL
+                      AND service_date IS NOT NULL AND service_passengers IS NOT NULL
+                      AND service_type IS NOT NULL THEN 1 ELSE 0 END) datos_ok
+        FROM wa_cloud_conversations
+        WHERE created_at >= NOW() - INTERVAL 8 WEEK
+        GROUP BY semana ORDER BY semana DESC
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    ok([
+        'por_stage'      => $stages,
+        'form_no_submit' => (int)$formNoSubmit,
+        'datos_por_chat' => (int)$datosPorChat,
+        'sin_client_type'=> (int)$sinClientType,
+        'inactivas_24h'  => (int)$inactivas,
+        'tipos_servicio' => $tiposServicio,
+        'posibles_loops' => $loops,
+        'embudo_semanal' => $embudo,
+    ]);
+}
+
 // ── Bandeja WhatsApp: marcar conversación como leída ────────────────────────
 if ($action === 'wa_cloud_read') {
     requireAuth();
