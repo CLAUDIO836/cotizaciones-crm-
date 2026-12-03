@@ -53,7 +53,7 @@ export default function Sidebar({ profile }: { profile: Profile | null }) {
     fetch('/api/admin/usuarios')
       .then(r => r.ok ? r.json() : [])
       .then((rows: { id: string; name: string; active: number; role?: string }[]) =>
-        setExecAgents(rows.filter(r => r.active && r.role !== 'admin').map(r => ({ id: r.id, name: r.name })))
+        setExecAgents(rows.filter(r => r.active).map(r => ({ id: r.id, name: r.name })))
       )
       .catch(() => {})
   }, [execOpen, agentsFetched])
