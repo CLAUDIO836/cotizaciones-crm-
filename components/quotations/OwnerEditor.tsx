@@ -84,11 +84,11 @@ export default function OwnerEditor({ quotationId, currentUserId, currentUserNam
   }
 
   return (
-    <div className="flex items-center gap-1 group">
+    <div className="flex items-center gap-1">
       <p className="text-sm text-gray-800">{displayName}</p>
       <button
         onClick={() => setEditing(true)}
-        className="opacity-0 group-hover:opacity-100 transition-opacity text-gray-400 hover:text-gray-600 ml-1"
+        className="text-gray-400 hover:text-gray-600 ml-1"
         title="Cambiar ejecutivo"
       >
         <Pencil className="w-3 h-3" />
