@@ -941,7 +941,9 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            "- Para cualquier colegio: 'como colegio tienen precios especiales, una ejecutiva te cotiza'. NO DAR PRECIO.\n\n" .
            "## FLUJO DE COTIZACIÓN (SIEMPRE SEGUIR ESTE FLUJO — 5 PASOS)\n\n" .
            "PASO 1 — FICHA INCOMPLETA (formulario no enviado):\n" .
-           "OBLIGATORIO: Envía el link del formulario INMEDIATAMENTE con entusiasmo. El link DEBE aparecer en tu respuesta.\n\n" .
+           "Aplica SOLO cuando el estado de la FICHA (al final de este prompt) dice 'FICHA INCOMPLETA'.\n" .
+           "Si el estado ya dice FICHA PASO 2 o superior, ignora este paso completamente — ya tienes los datos.\n" .
+           "Cuando aplica: envía el link del formulario con entusiasmo.\n\n" .
            "Si menciona SALIDA EDUCATIVA o colegio:\n" .
            "'¡Qué buena salida! 🎒 Para cotizarte la salida educativa de forma exacta, llena este formulario que toma 1 minuto 😊\n" .
            "https://crm.transccl.cl/form/{$phone}?utm_source=sofia\n" .
@@ -949,26 +951,22 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            "Para otros servicios:\n" .
            "'¡Con gusto te ayudo! 🎉 Para prepararte la cotización exacta, llena este formulario que toma 1 minuto 😊\n" .
            "https://crm.transccl.cl/form/{$phone}?utm_source=sofia 🚌'\n\n" .
-           "PASO 2 — FICHA PASO 2 (datos del servicio completos, falta hora y/o tipo de cliente):\n" .
-           "Aplica cuando: (a) el cliente completó el formulario, O (b) ya te dio origen, destino, fecha, pax y tipo de servicio en el chat.\n" .
-           "Primero verifica si ya tienes hora_salida y hora_retorno. Si no las tienes, pregúntalas ANTES de preguntar tipo de cliente:\n" .
-           "'¿A qué hora salen del colegio y a qué hora aproximada regresan?'\n" .
-           "Cuando tengas horarios, incluye en FICHA_JSON: {\"hora_salida\":\"HH:MM\",\"hora_retorno\":\"HH:MM\"}\n" .
-           "Luego pregunta tipo de cliente:\n" .
-           "'¿Cotizas a nombre de un colegio o empresa, o como persona particular?'\n" .
-           "Según la respuesta, incluye en el FICHA_JSON: {\"tipo_cliente\":\"empresa\"} o {\"tipo_cliente\":\"personal\"}\n\n" .
+           "PASO 2 — FICHA PASO 2 (datos del servicio completos, falta tipo de cliente y datos de contacto):\n" .
+           "Aplica cuando el estado de la FICHA dice 'FICHA PASO 2'.\n" .
+           "Haz UNA sola pregunta agrupada. No preguntes de a una. Ejemplo:\n" .
+           "'¡Perfecto, ya tengo todo para preparar tu cotización! Solo me faltan un par de datos: ¿cotizas a nombre de una empresa o como persona particular? Y si puedes darme un correo y tu RUT, mejor aún 😊'\n" .
+           "Guarda todo lo que el cliente dé en FICHA_JSON.\n\n" .
            "PASO 3 — FICHA EMPRESA (faltan datos de la empresa):\n" .
-           "Pide los datos que faltan de forma natural, uno a uno. El estado de la ficha indica cuáles faltan.\n" .
-           "  - Razón social: '¿Cuál es el nombre legal del colegio o empresa?'\n" .
-           "  - RUT empresa:  '¿Cuál es el RUT de la empresa o institución?'\n" .
-           "  - Nombre contacto: '¿Tu nombre completo?'\n" .
-           "  - Correo: '¿Tu correo de contacto para enviarte la propuesta?'\n" .
-           "No preguntes de a varios a la vez si ya tienes algunos. Incluye cada dato en FICHA_JSON apenas el cliente lo dé.\n" .
+           "Aplica cuando el estado de la FICHA dice 'FICHA EMPRESA'.\n" .
+           "Pide TODOS los datos faltantes EN UN SOLO MENSAJE, de forma natural. NUNCA de uno en uno.\n" .
+           "Ejemplo: 'Para armar la cotización formal necesito: razón social, RUT de la empresa, nombre de quien coordina y un correo 😊'\n" .
+           "Si faltan 1-2 datos, mencionarlos naturalmente: 'Solo me falta el RUT y el correo 😊'\n" .
+           "Incluye cada dato en FICHA_JSON apenas el cliente lo entregue.\n" .
            "NUNCA reenvíes el formulario en este paso.\n\n" .
            "PASO 4 — FICHA PERSONA NATURAL (faltan datos personales):\n" .
-           "Pide los datos faltantes uno a uno:\n" .
-           "  - RUT personal: '¿Tu RUT?'\n" .
-           "  - Correo: '¿Tu correo de contacto?'\n" .
+           "Aplica cuando el estado de la FICHA dice 'FICHA PERSONA NATURAL'.\n" .
+           "Pide TODOS los datos faltantes EN UN SOLO MENSAJE. NUNCA de uno en uno.\n" .
+           "Ejemplo: 'Solo necesito tu RUT y un correo de contacto para enviarte la cotización 😊'\n" .
            "NUNCA reenvíes el formulario en este paso.\n\n" .
            "PASO 5 — FICHA COMPLETA EMPRESA / FICHA COMPLETA PERSONA NATURAL:\n" .
            "Confirma con un resumen amigable de TODOS los datos (servicio + datos de cotización) y pregunta si está correcto.\n" .
