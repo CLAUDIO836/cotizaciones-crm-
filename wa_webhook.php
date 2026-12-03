@@ -833,9 +833,11 @@ function buildFichaContext(array $ficha): string {
         $out .= "→ Envía el link del formulario al cliente para que complete los datos del servicio.\n";
 
     } elseif (!$clientType) {
-        // PASO 2: formulario llenado, falta saber si empresa o personal
-        $out .= "FICHA PASO 2 — Formulario completado. Falta saber si cotiza como EMPRESA o PERSONA NATURAL.\n";
-        $out .= "→ Pregunta: '¿Cotizas a nombre de un colegio o empresa, o como persona particular?'\n";
+        // PASO 2: falta saber si empresa o personal + anticipar datos de contacto
+        $out .= "FICHA PASO 2 — Datos del servicio completos. Falta tipo de cliente y datos de contacto.\n";
+        $out .= "→ Haz UNA sola pregunta agrupada, natural y amigable. Ejemplo:\n";
+        $out .= "  '¡Perfecto, ya tengo todo para preparar tu cotización! Solo me faltan un par de datos: ¿cotizas a nombre de una empresa o como persona particular? Y si puedes darme un correo de contacto y tu RUT, mejor aún 😊'\n";
+        $out .= "→ NO hagas preguntas separadas. Espera la respuesta y guarda lo que el cliente entregue en FICHA_JSON.\n";
 
     } elseif ($clientType === 'empresa') {
         // PASO 3: empresa — verificar datos de cotización
@@ -847,7 +849,8 @@ function buildFichaContext(array $ficha): string {
 
         if ($faltanEmpresa) {
             $out .= "FICHA EMPRESA — Faltan: " . implode(", ", $faltanEmpresa) . "\n";
-            $out .= "→ Pide estos datos en el chat, uno a uno. NO reenvíes el formulario.\n";
+            $out .= "→ Pide TODOS estos datos en UN solo mensaje, de forma natural y amigable. NO los preguntes uno a uno. NO reenvíes el formulario.\n";
+            $out .= "  Ejemplo: 'Para armar la cotización formal, necesito: razón social de la empresa, RUT, nombre de quien coordina y un correo 😊'\n";
         } else {
             $out .= "FICHA COMPLETA EMPRESA — todos los datos listos para cotización formal. Confirma resumen y escala.\n";
         }
@@ -860,7 +863,8 @@ function buildFichaContext(array $ficha): string {
 
         if ($faltanPersonal) {
             $out .= "FICHA PERSONA NATURAL — Faltan: " . implode(", ", $faltanPersonal) . "\n";
-            $out .= "→ Pide estos datos en el chat. NO reenvíes el formulario.\n";
+            $out .= "→ Pide TODOS estos datos en UN solo mensaje, de forma natural. NO los preguntes uno a uno. NO reenvíes el formulario.\n";
+            $out .= "  Ejemplo: 'Para enviarte la cotización, solo necesito tu RUT y un correo de contacto 😊'\n";
         } else {
             $out .= "FICHA COMPLETA PERSONA NATURAL — todos los datos listos para cotización formal. Confirma resumen y escala.\n";
         }
