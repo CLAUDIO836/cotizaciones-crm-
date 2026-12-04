@@ -3337,7 +3337,7 @@ if ($action === 'wa_solicitudes_list') {
         LEFT JOIN profiles p ON p.id = c.assigned_to
         LEFT JOIN lead_requests lr ON lr.wa_conv_phone IS NOT NULL
             AND REPLACE(lr.wa_conv_phone,'+','') = REPLACE(c.phone,'+','')
-        WHERE c.stage NOT IN ('ganado','perdido','spam')
+        WHERE c.stage NOT IN ('ganado','perdido','spam','cerrado')
           AND c.last_msg_at >= NOW() - INTERVAL 30 DAY
         ORDER BY c.last_msg_at DESC
         LIMIT 1000
@@ -5774,6 +5774,47 @@ if ($action === 'wa_conv_delete') {
     db()->prepare("DELETE FROM wa_cloud_conversations WHERE id = ?")->execute([$id]);
 
     ok(['deleted' => true]);
+}
+
+// ── Diagnóstico dashboard ─────────────────────────────────────────────────────
+if ($action === 'dashboard_diag') {
+    requireAdmin();
+    $hoy = (new DateTime('now', new DateTimeZone('America/Santiago')))->format('Y-m-d');
+    $pdo = db();
+
+    // Qué hay en el status_log de hoy (hora Chile = UTC-3)
+    $logHoy = $pdo->query("
+        SELECT sl.new_status, sl.old_status, sl.source,
+               CONVERT_TZ(sl.changed_at, '+00:00', '-03:00') AS changed_chile,
+               q.number, q.status AS q_status
+        FROM quotation_status_log sl
+        JOIN quotations q ON q.id = sl.quotation_id
+        WHERE DATE(CONVERT_TZ(sl.changed_at, '+00:00', '-03:00')) = '$hoy'
+        ORDER BY sl.changed_at DESC
+        LIMIT 50
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    // Cotizaciones creadas hoy según created_at (UTC→Chile)
+    $creadasHoy = $pdo->query("
+        SELECT number, status, CONVERT_TZ(created_at, '+00:00', '-03:00') AS created_chile,
+               CONVERT_TZ(crm_updated_at, '+00:00', '-03:00') AS updated_chile,
+               pipedrive_deal_id IS NOT NULL has_pd
+        FROM quotations
+        WHERE DATE(CONVERT_TZ(created_at, '+00:00', '-03:00')) = '$hoy'
+          AND (is_deleted = 0 OR is_deleted IS NULL)
+        ORDER BY created_at DESC
+        LIMIT 30
+    ")->fetchAll(PDO::FETCH_ASSOC);
+
+    // Vista actual: qué columna usa como updated_at
+    $viewDef = $pdo->query("SHOW CREATE VIEW quotations_summary")->fetch(PDO::FETCH_ASSOC);
+
+    ok([
+        'hoy_chile'  => $hoy,
+        'log_hoy'    => $logHoy,
+        'creadas_hoy'=> $creadasHoy,
+        'view_def'   => $viewDef['Create View'] ?? $viewDef,
+    ]);
 }
 
 // ── Auditoría bot WhatsApp ───────────────────────────────────────────────────
