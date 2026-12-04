@@ -1449,6 +1449,88 @@ if ($action === 'run_migration') {
         ok(['won_lost_a_cierre' => $r1, 'open_con_gestion_a_cotizacion' => $r2]);
     }
 
+    if ($num === 'fix_view_v4') {
+        // Fix: updated_at debe reflejar cuándo la cotización alcanzó su estado ACTUAL.
+        // 1. Filtra por new_status = q.status (no el último log de cualquier tipo).
+        // 2. COALESCE con created_at: si no hay log del estado actual, usa created_at
+        //    (no issue_date, que el usuario puede editar a cualquier fecha).
+        db()->exec("CREATE OR REPLACE VIEW quotations_summary AS
+            SELECT q.id, q.number, q.status, q.etapa, q.company, q.company_id,
+                   q.total, q.issue_date, q.fecha_salida,
+                   YEAR(COALESCE(q.fecha_salida, q.issue_date)) AS `year`,
+                   MONTH(COALESCE(q.fecha_salida, q.issue_date)) AS `month`,
+                   q.user_id AS vendedor_id, p.name AS vendedor_name,
+                   c.name AS client_name, c.rut AS client_rut,
+                   q.client_id, q.pipeline_id,
+                   q.pipedrive_deal_id, q.created_at,
+                   COALESCE(
+                     (SELECT sl.changed_at FROM quotation_status_log sl
+                      WHERE sl.quotation_id = q.id AND sl.new_status = q.status
+                      ORDER BY sl.changed_at DESC LIMIT 1),
+                     q.created_at
+                   ) AS updated_at,
+                   (SELECT COUNT(*) FROM quotation_activities a
+                    WHERE a.quotation_id = q.id) AS activity_count,
+                   (SELECT COUNT(*) FROM quotation_notes n
+                    WHERE n.quotation_id = q.id) AS notes_count,
+                   (CASE
+                     WHEN EXISTS(
+                       SELECT 1 FROM letter_comprobantes lc
+                       JOIN approval_letters al ON CONVERT(al.token USING latin1) = lc.letter_token
+                       WHERE CONVERT(al.quotation_id USING latin1) = q.id
+                     ) AND NOT EXISTS(
+                       SELECT 1 FROM letter_comprobantes lc2
+                       JOIN approval_letters al2 ON CONVERT(al2.token USING latin1) = lc2.letter_token
+                       WHERE CONVERT(al2.quotation_id USING latin1) = q.id
+                         AND lc2.validation_status != 'approved'
+                     )
+                     THEN 'paid'
+                     ELSE NULL
+                   END) AS payment_status
+            FROM quotations q
+            LEFT JOIN profiles p ON p.id = q.user_id
+            LEFT JOIN clients c ON c.id = q.client_id
+            WHERE q.is_deleted = 0 OR q.is_deleted IS NULL");
+        $count = (int)db()->query("SELECT COUNT(*) FROM quotations_summary")->fetchColumn();
+        ok(['migration' => 'fix_view_v4', 'view_recreated' => true, 'rows' => $count]);
+    }
+
+    if ($num === 'diag_won_today') {
+        $hoy = (new DateTime('now', new DateTimeZone('America/Santiago')))->format('Y-m-d');
+        // Via updated_at
+        $byUpdated = db()->query("
+            SELECT number, 'updated_at' AS via, issue_date,
+                   CONVERT_TZ(updated_at,'+00:00','-03:00') AS updated_chile,
+                   CONVERT_TZ(created_at,'+00:00','-03:00') AS created_chile
+            FROM quotations_summary
+            WHERE status='won' AND DATE(CONVERT_TZ(updated_at,'+00:00','-03:00'))='$hoy'
+        ")->fetchAll(PDO::FETCH_ASSOC);
+        // Via issue_date fallback (updated_at is NULL)
+        $byIssue = db()->query("
+            SELECT number, 'issue_date' AS via, issue_date,
+                   NULL AS updated_chile,
+                   CONVERT_TZ(created_at,'+00:00','-03:00') AS created_chile
+            FROM quotations_summary
+            WHERE status='won' AND updated_at IS NULL AND issue_date='$hoy'
+        ")->fetchAll(PDO::FETCH_ASSOC);
+        // Via created_at fallback
+        $byCreated = db()->query("
+            SELECT number, 'created_at' AS via, issue_date,
+                   NULL AS updated_chile,
+                   CONVERT_TZ(created_at,'+00:00','-03:00') AS created_chile
+            FROM quotations_summary
+            WHERE status='won' AND updated_at IS NULL AND (issue_date IS NULL OR issue_date!='$hoy')
+              AND DATE(CONVERT_TZ(created_at,'+00:00','-03:00'))='$hoy'
+        ")->fetchAll(PDO::FETCH_ASSOC);
+        ok([
+            'via_updated_at' => $byUpdated,
+            'via_issue_date' => $byIssue,
+            'via_created_at' => $byCreated,
+            'total' => count($byUpdated)+count($byIssue)+count($byCreated),
+            'hoy' => $hoy
+        ]);
+    }
+
     err('migration not found');
 }
 
