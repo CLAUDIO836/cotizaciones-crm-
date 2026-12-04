@@ -5518,16 +5518,25 @@ if ($action === 'wa_cloud_send') {
     $convStmt = db()->prepare("SELECT id FROM wa_cloud_conversations WHERE phone IN ($pPh)");
     $convStmt->execute($pVars);
     $conv = $convStmt->fetch();
+
+    // Si no existe conversación, crearla ahora (sin esperar el webhook de Meta)
+    if (!$conv) {
+        $newConvId = uuid();
+        db()->prepare("INSERT IGNORE INTO wa_cloud_conversations (id, phone, contact_name, bot_active, last_msg_at, assigned_to) VALUES (?,?,?,0,NOW(),?)")
+            ->execute([$newConvId, $pWith56, null, $user['id']]);
+        $conv = ['id' => $newConvId];
+    }
+
     if ($conv && $wamid) {
         $msgId = uuid();
         db()->prepare("INSERT IGNORE INTO wa_cloud_messages (id, conversation_id, wamid, direction, content, status, sender_type) VALUES (?,?,?,'out',?,'sent','human')")
             ->execute([$msgId, $conv['id'], $wamid, $text ?? json_encode($template)]);
         // Pausar bot y registrar handoff; ejecutiva sigue teniendo el control hasta que lo libere o pasen 6h
-        db()->prepare("UPDATE wa_cloud_conversations SET bot_active = 0, handoff_requested_at = COALESCE(handoff_requested_at, NOW()), assigned_to = ? WHERE id = ?")
+        db()->prepare("UPDATE wa_cloud_conversations SET bot_active = 0, handoff_requested_at = COALESCE(handoff_requested_at, NOW()), assigned_to = ?, last_msg_at = NOW() WHERE id = ?")
             ->execute([$user['id'], $conv['id']]);
     }
 
-    ok($respData);
+    ok(array_merge($respData, ['conv_id' => $conv['id'] ?? null]));
 }
 
 // ── Bandeja WhatsApp: listar conversaciones ───────────────────────────────────
