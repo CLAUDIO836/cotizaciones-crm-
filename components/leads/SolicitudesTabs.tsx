@@ -30,7 +30,7 @@ export default function SolicitudesTabs({
           active={tab === 'completas'}
           onClick={() => setTab('completas')}
           icon={<FileText className="w-4 h-4" />}
-          label="Consultas recibidas"
+          label="Hora cotización"
           badge={pendingLeads}
           badgeColor="#ef4444"
         />
@@ -38,7 +38,7 @@ export default function SolicitudesTabs({
           active={tab === 'wa'}
           onClick={() => setTab('wa')}
           icon={<MessageCircle className="w-4 h-4" />}
-          label="Consultas recibidas en WA"
+          label="Clientes WA"
           badge={waCount}
           badgeColor="#25D366"
         />
