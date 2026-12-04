@@ -513,8 +513,8 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
             $botReply = trim(preg_replace('/\[FICHA_JSON:[^\]]+\]/', '', $botReply));
         }
 
-        // Safety net: si el formulario aún no fue enviado y el bot olvidó incluir el link, inyectarlo
-        // No inyectar si: formulario ya completado, O si los datos del servicio ya están en la ficha (chat o form)
+        // Safety net desactivado: Sofía decide conversacionalmente cuándo ofrecer el formulario.
+        // Variables aún necesarias para registrar form_link_sent_at si Claude sí lo incluyó.
         $formYaEnviado   = $conv ? !empty($conv['form_link_sent_at'])   : false;
         $formSubmitado   = $conv ? !empty($conv['form_submitted_at'])   : false;
         $serviceDatosOk  = $conv
@@ -523,16 +523,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
                && !empty($conv['service_type']))
             : false;
         $stageActual = ($conv && isset($conv['stage'])) ? $conv['stage'] : 'nuevo';
-        // Safety net: inyectar form solo si el cliente aún NO ha completado datos del servicio
-        // y la conversación está en etapa inicial (no cotizando, no bloqueado, no perdido).
         $stageAvanzado = in_array($stageActual, ['cotizando', 'formulario_enviado', 'ganado', 'bloqueado', 'perdido']);
-        if (!$shouldBlock && !$shouldEscalate
-            && !$stageAvanzado
-            && !$formYaEnviado && !$formSubmitado && !$serviceDatosOk
-            && $botReply && !str_contains($botReply, 'crm.transccl.cl/form/')) {
-            $botReply .= "\n\nhttps://crm.transccl.cl/form/{$phone}?utm_source=sofia";
-            error_log("[wa_webhook] SAFETY_NET_FORM_INJECT phone={$phone}");
-        }
 
         // Enviar respuesta por WhatsApp
         if ($botReply) {
@@ -857,28 +848,16 @@ function buildFichaContext(array $ficha): string {
     }
 
     if (!$datosServicioOk) {
-        // PASO 1: faltan datos del servicio
-        if (!$formLinkSent) {
-            // Primera vez: enviar el link del formulario
-            $out .= "FICHA INCOMPLETA — faltan: " . implode(", ", $serviceMissing) . "\n";
-            $out .= "→ Envía el link del formulario al cliente para que complete los datos del servicio.\n";
-        } else {
-            // El link ya fue enviado pero el cliente no lo llenó → recopilar conversacionalmente
-            $out .= "FICHA INCOMPLETA (formulario ya enviado, cliente no lo ha llenado) — faltan: " . implode(", ", $serviceMissing) . "\n";
-            $out .= "→ NO reenvíes el formulario. El cliente está respondiendo en el chat.\n";
-            $out .= "→ Pregunta de forma natural y amigable por los datos que faltan (" . implode(", ", $serviceMissing) . ").\n";
-            $out .= "→ Guarda cada dato que el cliente entregue en FICHA_JSON.\n";
+        // Datos del servicio incompletos
+        $out .= "DATOS FALTANTES DEL SERVICIO: " . implode(", ", $serviceMissing) . "\n";
+        if ($formLinkSent) {
+            $out .= "(El formulario ya fue enviado — el cliente está respondiendo en el chat. NO reenvíes el formulario.)\n";
         }
 
     } elseif (!$clientType) {
-        // PASO 2: falta saber si empresa o personal + anticipar datos de contacto
-        $out .= "FICHA PASO 2 — Datos del servicio completos. Falta tipo de cliente y datos de contacto.\n";
-        $out .= "→ Haz UNA sola pregunta agrupada, natural y amigable. Ejemplo:\n";
-        $out .= "  '¡Perfecto, ya tengo todo para preparar tu cotización! Solo me faltan un par de datos: ¿cotizas a nombre de una empresa o como persona particular? Y si puedes darme un correo de contacto y tu RUT, mejor aún 😊'\n";
-        $out .= "→ NO hagas preguntas separadas. Espera la respuesta y guarda lo que el cliente entregue en FICHA_JSON.\n";
+        $out .= "DATOS FALTANTES: tipo de cliente (empresa o personal), nombre, correo, RUT.\n";
 
     } elseif ($clientType === 'empresa') {
-        // PASO 3: empresa — verificar datos de cotización
         $faltanEmpresa = [];
         if (empty($ficha['company_name']))   $faltanEmpresa[] = 'Razón social';
         if (empty($ficha['contact_rut']))    $faltanEmpresa[] = 'RUT empresa';
@@ -886,25 +865,20 @@ function buildFichaContext(array $ficha): string {
         if (empty($ficha['contact_email']))  $faltanEmpresa[] = 'Correo de contacto';
 
         if ($faltanEmpresa) {
-            $out .= "FICHA EMPRESA — Faltan: " . implode(", ", $faltanEmpresa) . "\n";
-            $out .= "→ Pide TODOS estos datos en UN solo mensaje, de forma natural y amigable. NO los preguntes uno a uno. NO reenvíes el formulario.\n";
-            $out .= "  Ejemplo: 'Para armar la cotización formal, necesito: razón social de la empresa, RUT, nombre de quien coordina y un correo 😊'\n";
+            $out .= "DATOS FALTANTES (empresa): " . implode(", ", $faltanEmpresa) . "\n";
         } else {
-            $out .= "FICHA COMPLETA EMPRESA — todos los datos listos para cotización formal. Confirma resumen y escala.\n";
+            $out .= "FICHA COMPLETA — todos los datos listos. Confirma resumen al cliente y escala a ejecutiva.\n";
         }
 
     } elseif ($clientType === 'personal') {
-        // PASO 4: persona natural
         $faltanPersonal = [];
         if (empty($ficha['contact_rut']))   $faltanPersonal[] = 'RUT personal';
         if (empty($ficha['contact_email'])) $faltanPersonal[] = 'Correo de contacto';
 
         if ($faltanPersonal) {
-            $out .= "FICHA PERSONA NATURAL — Faltan: " . implode(", ", $faltanPersonal) . "\n";
-            $out .= "→ Pide TODOS estos datos en UN solo mensaje, de forma natural. NO los preguntes uno a uno. NO reenvíes el formulario.\n";
-            $out .= "  Ejemplo: 'Para enviarte la cotización, solo necesito tu RUT y un correo de contacto 😊'\n";
+            $out .= "DATOS FALTANTES (persona natural): " . implode(", ", $faltanPersonal) . "\n";
         } else {
-            $out .= "FICHA COMPLETA PERSONA NATURAL — todos los datos listos para cotización formal. Confirma resumen y escala.\n";
+            $out .= "FICHA COMPLETA — todos los datos listos. Confirma resumen al cliente y escala a ejecutiva.\n";
         }
     }
 
