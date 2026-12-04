@@ -149,7 +149,7 @@ try {
            AND form_submitted_at IS NULL
            AND bot_active = 1
            AND handoff_requested_at IS NULL
-           AND stage NOT IN ('ganado','perdido','spam','cerrado')
+           AND stage NOT IN ('ganado','perdido','spam','cerrado','formulario_completo','cotizando')
            AND followup_count <= 7
            AND last_msg_at >= NOW() - INTERVAL 23 HOUR
          ORDER BY form_link_sent_at ASC

@@ -587,8 +587,27 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
 
         // Escalar a humano
         if ($shouldEscalate) {
-            $pdo->prepare("UPDATE wa_cloud_conversations SET bot_active = 0 WHERE id = ?")
-                ->execute([$convId]);
+            // Recargar $conv para verificar datos actualizados (el FICHA_JSON pudo haberse guardado justo antes)
+            $convFresh = $pdo->prepare("SELECT service_origin, service_destination, service_date, service_passengers, service_type, form_submitted_at FROM wa_cloud_conversations WHERE id = ?");
+            $convFresh->execute([$convId]);
+            $convFreshData = $convFresh->fetch();
+
+            $datosCompletos = $convFreshData
+                && !empty($convFreshData['service_origin'])
+                && !empty($convFreshData['service_destination'])
+                && !empty($convFreshData['service_date'])
+                && !empty($convFreshData['service_passengers'])
+                && !empty($convFreshData['service_type']);
+
+            if ($datosCompletos && empty($convFreshData['form_submitted_at'])) {
+                // Datos recopilados conversacionalmente → marcar como solicitud recibida
+                $pdo->prepare("UPDATE wa_cloud_conversations SET bot_active = 0, form_submitted_at = NOW(), stage = 'formulario_completo' WHERE id = ?")
+                    ->execute([$convId]);
+                error_log("[wa_webhook] ESCALAR_CON_DATOS phone={$phone} → form_submitted_at seteado");
+            } else {
+                $pdo->prepare("UPDATE wa_cloud_conversations SET bot_active = 0 WHERE id = ?")
+                    ->execute([$convId]);
+            }
             assignRoundRobin($pdo, $convId, $phone, $name);
         }
 
