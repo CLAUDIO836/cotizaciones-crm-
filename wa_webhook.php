@@ -431,6 +431,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
             'service_hour','service_hour_return',
             'service_passengers','service_type','service_vehicle',
             'form_submitted_at',
+            'form_link_sent_at',
         ])) : [];
 
         // Agregar contexto de cotización enviada por Sofía (si existe)
@@ -836,8 +837,9 @@ function buildFichaContext(array $ficha): string {
         }
     }
 
-    $formSubmitted = !empty($ficha['form_submitted_at']);
-    $clientType    = $ficha['client_type'] ?? null;
+    $formSubmitted  = !empty($ficha['form_submitted_at']);
+    $formLinkSent   = !empty($ficha['form_link_sent_at']);
+    $clientType     = $ficha['client_type'] ?? null;
 
     // Detectar campos faltantes del formulario (datos del servicio)
     $serviceMissing = [];
@@ -846,7 +848,7 @@ function buildFichaContext(array $ficha): string {
     }
 
     // Datos de servicio completos aunque no haya formulario formal (recopilados en el chat)
-    $servicePorChat = empty($serviceMissing);
+    $servicePorChat  = empty($serviceMissing);
     $datosServicioOk = $formSubmitted || $servicePorChat;
 
     $out = "## ESTADO DE LA FICHA\n";
@@ -856,8 +858,17 @@ function buildFichaContext(array $ficha): string {
 
     if (!$datosServicioOk) {
         // PASO 1: faltan datos del servicio
-        $out .= "FICHA INCOMPLETA — faltan: " . implode(", ", $serviceMissing) . "\n";
-        $out .= "→ Envía el link del formulario al cliente para que complete los datos del servicio.\n";
+        if (!$formLinkSent) {
+            // Primera vez: enviar el link del formulario
+            $out .= "FICHA INCOMPLETA — faltan: " . implode(", ", $serviceMissing) . "\n";
+            $out .= "→ Envía el link del formulario al cliente para que complete los datos del servicio.\n";
+        } else {
+            // El link ya fue enviado pero el cliente no lo llenó → recopilar conversacionalmente
+            $out .= "FICHA INCOMPLETA (formulario ya enviado, cliente no lo ha llenado) — faltan: " . implode(", ", $serviceMissing) . "\n";
+            $out .= "→ NO reenvíes el formulario. El cliente está respondiendo en el chat.\n";
+            $out .= "→ Pregunta de forma natural y amigable por los datos que faltan (" . implode(", ", $serviceMissing) . ").\n";
+            $out .= "→ Guarda cada dato que el cliente entregue en FICHA_JSON.\n";
+        }
 
     } elseif (!$clientType) {
         // PASO 2: falta saber si empresa o personal + anticipar datos de contacto
@@ -967,10 +978,12 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            "- Salida del colegio DESDE las 09:00. Regreso del destino ANTES de las 15:00, mismo día.\n" .
            "- Para cualquier colegio: 'como colegio tienen precios especiales, una ejecutiva te cotiza'. NO DAR PRECIO.\n\n" .
            "## FLUJO DE COTIZACIÓN (SIEMPRE SEGUIR ESTE FLUJO — 5 PASOS)\n\n" .
-           "PASO 1 — FICHA INCOMPLETA (formulario no enviado):\n" .
-           "Aplica SOLO cuando el estado de la FICHA (al final de este prompt) dice 'FICHA INCOMPLETA'.\n" .
-           "Si el estado ya dice FICHA PASO 2 o superior, ignora este paso completamente — ya tienes los datos.\n" .
-           "Cuando aplica: envía el link del formulario con entusiasmo.\n\n" .
+           "PASO 1 — FICHA INCOMPLETA:\n" .
+           "Aplica cuando el estado de la FICHA dice 'FICHA INCOMPLETA'.\n" .
+           "Hay DOS sub-casos según lo que diga el estado:\n" .
+           "  a) 'FICHA INCOMPLETA (formulario ya enviado...)': El cliente NO llenó el formulario pero sí respondió en el chat. → NO reenvíes el formulario. Pregunta de forma conversacional los datos que faltan.\n" .
+           "  b) 'FICHA INCOMPLETA — faltan: ...' (sin mención de formulario ya enviado): Es el primer mensaje. → Envía el link del formulario con entusiasmo.\n" .
+           "Si el estado ya dice FICHA PASO 2 o superior, ignora este paso — ya tienes los datos.\n\n" .
            "Si menciona SALIDA EDUCATIVA o colegio:\n" .
            "'¡Qué buena salida! 🎒 Para cotizarte la salida educativa de forma exacta, llena este formulario que toma 1 minuto 😊\n" .
            "https://crm.transccl.cl/form/{$phone}?utm_source=sofia\n" .
@@ -1002,10 +1015,10 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            "Empresa: [razón social], RUT [rut], contacto: [nombre], [email]\n" .
            "¿Está todo correcto?'\n" .
            "Al confirmar → [ESCALAR_A_HUMANO]\n\n" .
-           "REGLA ABSOLUTA — FORMULARIO SOLO EN PASO 1:\n" .
-           "El link del formulario solo se envía en el PASO 1. En los PASOS 2 al 5, los datos se recopilan en el chat.\n" .
+           "REGLA — FORMULARIO SOLO EN PASO 1 (primera vez):\n" .
+           "El link del formulario se envía solo la PRIMERA vez (cuando FICHA INCOMPLETA y formulario no enviado antes).\n" .
+           "Después de enviar el link: si el cliente responde en el chat sin llenar el formulario, haz preguntas conversacionales para obtener los datos que faltan. No reenvíes el formulario.\n" .
            "Está PROHIBIDO reenviar el formulario después de que el cliente ya lo completó.\n" .
-           "Está PROHIBIDO INICIAR preguntas de: fecha, origen, destino, pasajeros o tipo de servicio en el chat si aún no tienes ningún dato.\n" .
            "EXCEPCIÓN: Si el cliente ya te fue dando estos datos en la conversación de forma natural, ACÉPTALOS y guárdalos en FICHA_JSON. No hagas que llene el formulario de nuevo si ya te lo dijo todo.\n\n" .
            "EXCEPCIÓN — Formulario no funciona:\n" .
            "Si el cliente dice que no pudo llenar el formulario, SÍ puedes pedir los datos del servicio por chat: origen, destino, fecha, hora de salida, hora de regreso aproximada, pasajeros y nombre.\n\n" .
