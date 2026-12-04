@@ -379,15 +379,14 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
             error_log("[wa_webhook] REACTIVATE phone={$phone} conv={$convId} stage=" . ($conv['stage'] ?? '?'));
         }
 
-        // ── Detección retorno frío: lead inactivo >24h que vuelve a escribir ────────
-        // Si el bot está activo, la conversación no ha progresado (nuevo/formulario_enviado)
-        // y el cliente no había escrito en más de 24h → escalar a ejecutiva con mensaje cálido.
-        // $conv['last_customer_msg_at'] es el valor ANTERIOR al mensaje actual (capturado en SELECT inicial).
-        $prevLastCustomerAt = $conv['last_customer_msg_at'] ?? null;
+        // ── Detección retorno frío: lead inactivo >30 días que vuelve a escribir ────
+        // Solo escala a ejecutiva si el lead lleva más de 30 días sin escribir y no ha progresado.
+        // 24h fue demasiado agresivo: escalaba leads del día anterior que solo tardaron en responder.
+        $prevLastCustomerAt = $conv ? ($conv['last_customer_msg_at'] ?? null) : null;
         if ($botActive && $prevLastCustomerAt) {
             $horasTranscurridas = (time() - strtotime($prevLastCustomerAt)) / 3600;
             $stageNoProgreso    = in_array($conv['stage'] ?? 'nuevo', ['nuevo', 'formulario_enviado']);
-            if ($horasTranscurridas >= 24 && $stageNoProgreso) {
+            if ($horasTranscurridas >= 720 && $stageNoProgreso) {  // 720h = 30 días
                 $greeting = $name ? "¡Hola {$name}!" : '¡Hola!';
                 $msgFrio  = "{$greeting} 😊 Qué bueno que nos escribes.\n" .
                             "Para darte la mejor atención, voy a pasarte con una de nuestras ejecutivas que te podrá ayudar directamente 🚌\n" .
@@ -435,7 +434,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
         ])) : [];
 
         // Agregar contexto de cotización enviada por Sofía (si existe)
-        if (!empty($conv['wa_draft_quote_id'])) {
+        if ($conv && !empty($conv['wa_draft_quote_id'])) {
             try {
                 $qaSt = $pdo->prepare("
                     SELECT wqa.status, wqa.sent_at, wqa.sent_wamid, wqa.sent_result,
@@ -463,7 +462,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
             } catch (Throwable $e) {}
         }
 
-        $reactivacionAt = $conv['reactivacion_at'] ?? null;
+        $reactivacionAt = $conv ? ($conv['reactivacion_at'] ?? null) : null;
         $botReply = runBot($phone, $text, $history, $name, $fichaActual, $execName, $reactivacionAt);
         if (!$botReply) { error_log("[wa_webhook] EMPTY_REPLY phone={$phone}"); return; }
 
@@ -515,12 +514,14 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
 
         // Safety net: si el formulario aún no fue enviado y el bot olvidó incluir el link, inyectarlo
         // No inyectar si: formulario ya completado, O si los datos del servicio ya están en la ficha (chat o form)
-        $formYaEnviado   = !empty($conv['form_link_sent_at']);
-        $formSubmitado   = !empty($conv['form_submitted_at']);
-        $serviceDatosOk  = !empty($conv['service_origin']) && !empty($conv['service_destination'])
-                        && !empty($conv['service_date'])   && !empty($conv['service_passengers'])
-                        && !empty($conv['service_type']);
-        $stageActual = $conv['stage'] ?? 'nuevo';
+        $formYaEnviado   = $conv ? !empty($conv['form_link_sent_at'])   : false;
+        $formSubmitado   = $conv ? !empty($conv['form_submitted_at'])   : false;
+        $serviceDatosOk  = $conv
+            ? (!empty($conv['service_origin']) && !empty($conv['service_destination'])
+               && !empty($conv['service_date']) && !empty($conv['service_passengers'])
+               && !empty($conv['service_type']))
+            : false;
+        $stageActual = ($conv && isset($conv['stage'])) ? $conv['stage'] : 'nuevo';
         // Safety net: inyectar form solo si el cliente aún NO ha completado datos del servicio
         // y la conversación está en etapa inicial (no cotizando, no bloqueado, no perdido).
         $stageAvanzado = in_array($stageActual, ['cotizando', 'formulario_enviado', 'ganado', 'bloqueado', 'perdido']);
@@ -601,7 +602,8 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
 
     } catch (Throwable $e) {
         // Silenciar errores para no romper la respuesta a Meta
-        error_log('[wa_webhook] ERROR: ' . $e->getMessage());
+        error_log('[wa_webhook] ERROR phone=' . $phone . ' msg=' . $e->getMessage()
+            . ' file=' . basename($e->getFile()) . ':' . $e->getLine());
     }
 }
 
