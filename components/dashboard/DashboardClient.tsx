@@ -435,13 +435,16 @@ export default function DashboardClient({
       while (cur <= toD) {
         const ds = toDateStr(cur)
         const dq = filtered.filter(q => getDateFn(q) === ds)
+        const cq = filtered.filter(q => getCreatedDate(q) === ds)
         result.push({
           label: formatLabel(cur, 'day'),
+          Creadas:  cq.length,
           Ganadas:  dq.filter(q => q.status === 'won').length,
           Abiertas: dq.filter(q => q.status === 'open').length,
           Perdidas: dq.filter(q => q.status === 'lost').length,
           'Monto gan.': sum(dq.filter(q => q.status === 'won')),
           _qs: dq,
+          _cqs: cq,
         })
         cur.setDate(cur.getDate() + 1)
       }
@@ -454,13 +457,16 @@ export default function DashboardClient({
       while (ws <= toD) {
         const we = new Date(ws); we.setDate(ws.getDate() + 6)
         const wq = filtered.filter(q => { const ds = getDateFn(q); return ds >= localDateStr(ws) && ds <= localDateStr(we) })
+        const cq = filtered.filter(q => { const ds = getCreatedDate(q); return ds >= localDateStr(ws) && ds <= localDateStr(we) })
         result.push({
           label: formatLabel(ws, 'week'),
+          Creadas:  cq.length,
           Ganadas:  wq.filter(q => q.status === 'won').length,
           Abiertas: wq.filter(q => q.status === 'open').length,
           Perdidas: wq.filter(q => q.status === 'lost').length,
           'Monto gan.': sum(wq.filter(q => q.status === 'won')),
           _qs: wq,
+          _cqs: cq,
         })
         ws.setDate(ws.getDate() + 7)
       }
@@ -475,13 +481,16 @@ export default function DashboardClient({
       const nextM = new Date(cur.getFullYear(), cur.getMonth() + 1, 1)
       const nStr  = localDateStr(nextM)
       const mq = filtered.filter(q => { const ds = getDateFn(q); return ds >= dStr && ds < nStr })
+      const cq = filtered.filter(q => { const ds = getCreatedDate(q); return ds >= dStr && ds < nStr })
       result.push({
         label: formatLabel(cur, 'month'),
+        Creadas:  cq.length,
         Ganadas:  mq.filter(q => q.status === 'won').length,
         Abiertas: mq.filter(q => q.status === 'open').length,
         Perdidas: mq.filter(q => q.status === 'lost').length,
         'Monto gan.': sum(mq.filter(q => q.status === 'won')),
         _qs: mq,
+        _cqs: cq,
       })
       cur.setMonth(cur.getMonth() + 1)
     }
@@ -595,6 +604,7 @@ export default function DashboardClient({
                 tickFormatter={v => v >= 1_000_000 ? `${(v/1_000_000).toFixed(1)}M` : v >= 1_000 ? `${(v/1_000).toFixed(0)}K` : String(v)} />
               <CustomTooltip />
               <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Bar yAxisId="left" dataKey="Creadas"  fill="#f97316" radius={[3,3,0,0]} />
               <Bar yAxisId="left" dataKey="Ganadas"  fill="#22c55e" radius={[3,3,0,0]}
                 onClick={(d) => handleBarClick(d as unknown as { _qs: QuotationSummary[]; label: string }, 'won')} style={{ cursor: 'pointer' }} />
               <Bar yAxisId="left" dataKey="Abiertas" fill="#3b82f6" radius={[3,3,0,0]}
