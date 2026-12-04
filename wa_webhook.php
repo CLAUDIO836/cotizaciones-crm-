@@ -237,6 +237,7 @@ function ensureTables(): void {
         "ALTER TABLE wa_cloud_conversations ADD COLUMN service_hour_return TIME NULL",
         "ALTER TABLE wa_cloud_conversations ADD COLUMN utm_source VARCHAR(30) NULL",
         "ALTER TABLE wa_cloud_conversations ADD COLUMN reactivacion_at DATETIME NULL",
+        "ALTER TABLE wa_cloud_conversations ADD COLUMN service_modality VARCHAR(20) NULL",
     ] as $sql) {
         try { $pdo->exec($sql); } catch (PDOException $e) {
             if ($e->getCode() !== '42S21') throw $e;
@@ -273,7 +274,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
         $pdo = db();
 
         // Upsert conversación (incluye ficha para pasarla al bot)
-        $stmt = $pdo->prepare("SELECT id, bot_active, stage, assigned_to, contact_name, contact_email, contact_rut, service_origin, service_destination, service_date, service_passengers, service_type, service_vehicle, form_link_sent_at, form_submitted_at, followup_count, handoff_requested_at, wa_draft_quote_id, reactivacion_at, last_customer_msg_at FROM wa_cloud_conversations WHERE phone = ?");
+        $stmt = $pdo->prepare("SELECT id, bot_active, stage, assigned_to, contact_name, contact_email, contact_rut, service_origin, service_destination, service_date, service_passengers, service_type, service_vehicle, service_modality, form_link_sent_at, form_submitted_at, followup_count, handoff_requested_at, wa_draft_quote_id, reactivacion_at, last_customer_msg_at FROM wa_cloud_conversations WHERE phone = ?");
         $stmt->execute([$phone]);
         $conv = $stmt->fetch();
 
@@ -429,7 +430,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
             'company_name','client_type',
             'service_origin','service_destination','service_date',
             'service_hour','service_hour_return',
-            'service_passengers','service_type','service_vehicle',
+            'service_passengers','service_type','service_vehicle','service_modality',
             'form_submitted_at',
             'form_link_sent_at',
         ])) : [];
@@ -490,6 +491,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
                 'hora_retorno'  => 'service_hour_return',
                 'pasajeros'     => 'service_passengers',
                 'tipo'          => 'service_type',
+                'viaje'         => 'service_modality',
             ];
             foreach ($fichaMap as $key => $col) {
                 if (!empty($ficha[$key])) {
@@ -520,7 +522,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
         $serviceDatosOk  = $conv
             ? (!empty($conv['service_origin']) && !empty($conv['service_destination'])
                && !empty($conv['service_date']) && !empty($conv['service_passengers'])
-               && !empty($conv['service_type']))
+               && !empty($conv['service_type']) && !empty($conv['service_modality']))
             : false;
         $stageActual = ($conv && isset($conv['stage'])) ? $conv['stage'] : 'nuevo';
         $stageAvanzado = in_array($stageActual, ['cotizando', 'formulario_enviado', 'ganado', 'bloqueado', 'perdido']);
@@ -588,7 +590,7 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
         // Escalar a humano
         if ($shouldEscalate) {
             // Recargar $conv para verificar datos actualizados (el FICHA_JSON pudo haberse guardado justo antes)
-            $convFresh = $pdo->prepare("SELECT service_origin, service_destination, service_date, service_passengers, service_type, form_submitted_at FROM wa_cloud_conversations WHERE id = ?");
+            $convFresh = $pdo->prepare("SELECT service_origin, service_destination, service_date, service_passengers, service_type, service_modality, form_submitted_at FROM wa_cloud_conversations WHERE id = ?");
             $convFresh->execute([$convId]);
             $convFreshData = $convFresh->fetch();
 
@@ -597,7 +599,8 @@ function processMessage(string $wamid, string $phone, string $text, ?string $nam
                 && !empty($convFreshData['service_destination'])
                 && !empty($convFreshData['service_date'])
                 && !empty($convFreshData['service_passengers'])
-                && !empty($convFreshData['service_type']);
+                && !empty($convFreshData['service_type'])
+                && !empty($convFreshData['service_modality']);
 
             if ($datosCompletos && empty($convFreshData['form_submitted_at'])) {
                 // Datos recopilados conversacionalmente → marcar como solicitud recibida
@@ -972,33 +975,54 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            "- Para cualquier colegio: 'como colegio tienen precios especiales, una ejecutiva te cotiza'. NO DAR PRECIO.\n\n" .
            "## CÓMO RECOPILAR INFORMACIÓN\n\n" .
            "Conversas de forma natural, como en un chat real. No hay pasos obligatorios ni formularios forzados.\n\n" .
-           "LO QUE NECESITAS DEL SERVICIO:\n" .
-           "- Dirección exacta de salida (calle, número, comuna). Si el cliente da un nombre vago como 'el colegio' o 'mi casa', pregunta la dirección completa.\n" .
-           "- Dirección exacta de llegada (igual de específica).\n" .
-           "- Fecha del servicio.\n" .
-           "- Número de pasajeros.\n" .
-           "- Tipo de vehículo: minibús (hasta 20 pax), taxibús (hasta 35 pax), bus (hasta 60 pax). Sugiere el más adecuado según los pasajeros y confirma con el cliente.\n\n" .
-           "LO QUE NECESITAS PARA COTIZAR (OBLIGATORIO antes de escalar):\n" .
-           "- Nombre completo del contacto.\n" .
-           "- Correo electrónico.\n" .
-           "- RUT: si es empresa → RUT de la empresa. Si es persona natural → RUT personal. NUNCA escales sin el RUT.\n\n" .
+           "PASO 1 — IDENTIFICAR QUIÉN COTIZA (obligatorio):\n" .
+           "Determina si es: Empresa, Persona Natural, o Colegio.\n" .
+           "- Si es EMPRESA: necesitas razón social + nombre y apellido del contacto. El correo y RUT son opcionales pero muy útiles.\n" .
+           "- Si es PERSONA NATURAL: necesitas nombre y apellido completo. El correo y RUT son opcionales.\n" .
+           "- Si es COLEGIO: necesitas nombre del establecimiento + nombre y apellido del contacto. El correo y RUT son opcionales.\n\n" .
+           "PASO 2 — IDENTIFICAR QUÉ SERVICIO NECESITA (obligatorio):\n" .
+           "- Viaje Especial: paseo, turismo, evento, traslado puntual.\n" .
+           "- Salida Educativa: excursión escolar o actividad extraprogramática.\n" .
+           "- Traslado Diario: ruta fija recurrente para trabajadores.\n\n" .
+           "PASO 3 — DATOS DEL SERVICIO (para Viaje Especial y Salida Educativa — todos OBLIGATORIOS):\n" .
+           "- Punto de inicio (dirección exacta con calle, número, comuna).\n" .
+           "- Destino (lo más específico posible).\n" .
+           "- **Tipo de viaje**: 'solo ida', 'ida y vuelta', o 'por el día'. SIEMPRE pregunta esto — es OBLIGATORIO.\n" .
+           "  Ejemplo: '¿El bus hace solo ida o también necesita que regrese? ¿O el bus se queda con el grupo todo el día?'\n" .
+           "- Fecha de salida.\n" .
+           "- Hora de salida (HH:MM).\n" .
+           "- N° de pasajeros.\n" .
+           "- Vehículo preferido (obligatorio — ofrece las opciones si el cliente no sabe):\n" .
+           "  * Bus — hasta 45 pasajeros\n" .
+           "  * Taxibús — hasta 30 pasajeros\n" .
+           "  * Minibús 19 — hasta 19 pasajeros\n" .
+           "  * Minibús 15 — hasta 15 pasajeros\n" .
+           "  * Minivan — hasta 10 pasajeros\n" .
+           "  * Minivan 7 — hasta 7 pasajeros\n" .
+           "  * Sin preferencia (si el cliente no sabe, esta opción está bien)\n" .
+           "  Sugerencia automática: 1-15 pax → Minibús 15; 16-19 → Minibús 19; 20-30 → Taxibús; 31-45 → Bus.\n\n" .
+           "PASO 3b — Para TRASLADO DIARIO:\n" .
+           "- Pide que describa la ruta y frecuencia del traslado.\n" .
+           "- Fecha estimada de inicio (opcional).\n\n" .
            "CÓMO PEDIRLO:\n" .
            "- Reacciona PRIMERO a lo que el cliente cuenta, DESPUÉS pregunta. '¡Qué buena salida! 🎒 ¿Para cuántos niños sería?'\n" .
            "- Haz 1-2 preguntas por mensaje. Nunca una lista larga.\n" .
            "- Cuando el cliente da un dato, recíbelo con entusiasmo y pregunta el siguiente.\n" .
            "- Guarda cada dato en FICHA_JSON apenas lo mencionan.\n" .
            "- NUNCA vuelvas a pedir un dato que el cliente ya dio.\n" .
-           "- Para las direcciones: si el cliente escribe algo vago, pide la dirección con calle, número y comuna: '¿Me das la dirección exacta con calle y número? Así la ejecutiva puede calcular el recorrido al tiro 😊'\n" .
-           "- Para el vehículo: si el cliente no lo especifica, sugiere según pasajeros: 1-20 pax → minibús, 21-35 → taxibús, 36+ → bus. Pregunta: '¿Te parece bien un [vehículo]? 🚌'\n\n" .
+           "- Para las direcciones: si el cliente escribe algo vago, pide calle, número y comuna.\n\n" .
            "EL FORMULARIO (opcional, no obligatorio):\n" .
            "Si el primer mensaje es muy vago y no tiene datos, puedes ofrecer el formulario como atajo:\n" .
            "'¡Con gusto te ayudo! 😊 Para prepararte la cotización exacta, puedes llenar este formulario rápido:\nhttps://crm.transccl.cl/form/{$phone}?utm_source=sofia'\n" .
            "Pero si el cliente prefiere chatear o ya está dando datos, recíbelos directo — no insistas en el formulario.\n" .
            "NUNCA reenvíes el formulario más de una vez. Si el cliente responde sin llenarlo, conversa.\n\n" .
            "CUANDO TIENES TODOS LOS DATOS DEL SERVICIO:\n" .
-           "Pide nombre, correo y RUT de forma natural: '¡Perfecto, ya tengo todo! Solo necesito tu nombre completo, correo y RUT para armar la cotización formal 😊'\n" .
-           "VERIFICACIÓN ANTES DE ESCALAR: revisa que tienes dirección exacta de salida, dirección exacta de llegada, fecha, pasajeros, tipo de vehículo, nombre, correo Y RUT. Si falta alguno, pídelo primero.\n" .
-           "Cuando tengas TODO → confirma resumen completo con todos los datos y agrega [ESCALAR_A_HUMANO].\n\n" .
+           "Pide nombre/apellido y correo de forma natural. Intenta conseguir también el RUT (muy útil para la cotización formal), pero no es bloqueante si el cliente no lo tiene a mano.\n" .
+           "VERIFICACIÓN ANTES DE ESCALAR:\n" .
+           "✅ OBLIGATORIOS: punto de inicio exacto, destino, tipo de viaje (solo ida/ida y vuelta/por el día), fecha, hora de salida, N° pasajeros, vehículo preferido, nombre y apellido del contacto.\n" .
+           "✅ IMPORTANTES pero opcionales: correo, RUT, nombre empresa/colegio si aplica.\n" .
+           "Si falta algún OBLIGATORIO, pídelo antes de escalar.\n" .
+           "Cuando tengas todo lo obligatorio → confirma resumen con todos los datos y agrega [ESCALAR_A_HUMANO].\n\n" .
            "LOS EJEMPLOS AL FINAL DE ESTE PROMPT muestran exactamente este flujo. Úsalos como referencia.\n\n" .
            ($reactivacionAt
                ? "## CONTEXTO DE REACTIVACIÓN\n" .
@@ -1012,7 +1036,7 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            buildFichaContext($ficha) .
            "## FICHA_JSON (MUY IMPORTANTE)\n" .
            "Al final de CADA respuesta tuya, si en la conversación ya conoces alguno de estos datos, incluye obligatoriamente este bloque exacto (sin espacios extra, al final del texto, en una nueva línea):\n" .
-           "[FICHA_JSON:{\"nombre\":\"...\",\"email\":\"...\",\"rut\":\"...\",\"razon_social\":\"...\",\"tipo_cliente\":\"...\",\"origen\":\"...\",\"destino\":\"...\",\"fecha\":\"...\",\"hora_salida\":\"...\",\"hora_retorno\":\"...\",\"pasajeros\":\"...\",\"tipo\":\"...\"}]\n\n" .
+           "[FICHA_JSON:{\"nombre\":\"...\",\"email\":\"...\",\"rut\":\"...\",\"razon_social\":\"...\",\"tipo_cliente\":\"...\",\"origen\":\"...\",\"destino\":\"...\",\"fecha\":\"...\",\"hora_salida\":\"...\",\"hora_retorno\":\"...\",\"pasajeros\":\"...\",\"tipo\":\"...\",\"viaje\":\"...\"}]\n\n" .
            "Reglas del FICHA_JSON:\n" .
            "- Incluye SOLO los campos que YA conoces; omite los desconocidos (no pongas \"\" ni null).\n" .
            "- \"nombre\": nombre completo de la persona de contacto (quien coordina el servicio).\n" .
@@ -1026,6 +1050,7 @@ function buildSystemPrompt(string $phone, ?string $name, array $ficha = [], ?str
            "- \"hora_salida\": hora de salida en formato HH:MM (24h). Ejemplo: '09:00'.\n" .
            "- \"hora_retorno\": hora aproximada de regreso al colegio/empresa en formato HH:MM (24h). Ejemplo: '15:00'. Puede ser aproximada.\n" .
            "- \"pasajeros\": número de pasajeros (solo el número).\n" .
+           "- \"viaje\": tipo de viaje — usa EXACTAMENTE uno de estos 3 valores: 'solo ida', 'ida y vuelta', o 'por el día'. OBLIGATORIO. 'solo ida' = el bus lleva y no regresa; 'ida y vuelta' = el bus lleva y regresa al punto de inicio; 'por el día' = el bus se queda con el grupo todo el día.\n" .
            "- \"tipo\": tipo de servicio — usa EXACTAMENTE uno de estos valores (minúsculas, sin tildes):\n" .
            "  * \"salida educativa\" — colegio, jardin infantil, gira de estudio, actividad escolar.\n" .
            "  * \"arriendo bus\" — arriendo de bus para paseo, evento, grupo, turismo.\n" .
